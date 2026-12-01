@@ -576,7 +576,7 @@
       "deploy_exempt": "the Wi-Fi setup service comes from this repository and a restart in the middle of a setup would cut the way in",
       "finish_after_reload": false,
       "finishes": null,
-      "installs_manifest": false,
+      "installs_manifest": true,
       "script": "install_wifi_provision.sh",
       "source": null,
       "target": "/opt/hydra-umc/wifi-provision",

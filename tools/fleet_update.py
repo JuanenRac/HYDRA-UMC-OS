@@ -71,7 +71,9 @@ EXIT_FAILED = 2
 EXIT_BLOCKED = 3
 DEFAULTS: dict[str, Any] = {
     "signedTags": ["os-tools", "os-agent", "server", "studio", "orchestrator", "safety-zones", "job-dispatcher"], "requireSignedTags": False, "verifyInstallerCheckout": True, "stashLockFiles": True, "minFreeMb": 800, "minFreeMbServer": 2500, "cleanRestore": True, "workspace": "~/hydra-umc", "root": "/opt/hydra-umc",
-    "backups": "/opt/hydra-umc-backups", "owner": OWNER, "usePackages": False, "allowedSigners": "/etc/hydra-umc/allowed_signers", "components": "/opt/hydra-umc/.components", "python": "python3",
+    "backups": "/opt/hydra-umc-backups", "owner": OWNER, "usePackages": False,
+    # on by default (what this tool always did); off leaves alone every program that would be built on the device, for a device that gets signed packages from the root helper
+    "buildOnDevice": True, "allowedSigners": "/etc/hydra-umc/allowed_signers", "components": "/opt/hydra-umc/.components", "python": "python3",
     # off by default: the installers from a copy only root writes (tools/stage_installers.py), and a working copy of the plan in a folder the server cannot reach
     "installersFromRootCopy": False, "installersRoot": "/opt/hydra-umc/.installers", "stageTool": "/usr/local/lib/hydra-umc/stage_installers.py", "privateStateDir": "",
 }
@@ -471,6 +473,8 @@ def make_plan(env: Env, include_inactive: bool = False, only: set[str] | None = 
             if have and wanted and have < tuple(int(part) for part in (wanted + ".0").split(".")[:3]):
                 row["action"], row["reason"] = "skip", "needs_newer_rustc"
                 row["detail"] = f"needs rustc {wanted}; the device has {'.'.join(map(str, have))}"
+        if row["action"] == "update" and row.get("mode") != "package" and not env.config["buildOnDevice"]:
+            row["action"], row["reason"] = "skip", "build_on_device_off"
         rows.append(row)
         if svc["name"] == "server":     # the frontend travels with the server: it is built from its newest release before the installer runs
             srel = release("HYDRA-UMC-STUDIO")

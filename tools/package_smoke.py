@@ -86,6 +86,19 @@ def run_checks(root: Path, component: str) -> list[list[str]]:
         return [[sys.executable, "-I", str(root / "tools" / "root_helper.py"), "--help"]]
     if component == "dashboard-ai":
         return [[sys.executable, "-S", "-B", "-c", "import ast,sys; ast.parse(open('serve_static.py',encoding='utf-8').read())"]]
+    # what is carried for the machine itself is read, not started: Python files parse, shell scripts pass `sh -n`, the splash is a PNG, the images are gzip files
+    parse = "import ast,sys; [ast.parse(open(p,encoding='utf-8').read()) for p in sys.argv[1:]]"
+    if component == "wifi-provision":
+        return [[sys.executable, "-S", "-B", "-c", parse, "wifi_provision.py", "secret_output.py", "device_identity.py"]]
+    if component == "base":
+        return [[sys.executable, "-S", "-B", "-c", parse, "provisioning/hydra_umc_os.py", "tools/deploy_tree.py"]]
+    if component == "kiosk":
+        return [["sh", "-n", "kiosk-session.sh"], ["sh", "-n", "kiosk-session-wayland.sh"]]
+    if component == "splash":
+        return [[sys.executable, "-S", "-B", "-c", "import sys; sys.exit(0 if open('splash.png','rb').read(8)==b'\\x89PNG\\r\\n\\x1a\\n' else 1)"]]
+    if component == "industrial-stack":
+        gz = "import glob,sys; f=sorted(glob.glob('images/*.tar.gz')); sys.exit(0 if len(f)==1 and all(open(p,'rb').read(2)==b'\\x1f\\x8b' for p in f) else 1)"
+        return [[sys.executable, "-S", "-B", "-c", gz]]
     path = [str(root)] if component == "os-agent" else [str(root / "src"), str(root / "pydeps")]
     code = "import importlib,sys; sys.path[:0]=sys.argv[2:]; importlib.import_module(sys.argv[1])"
     # -S: no site packages, so nothing of the machine that built it can stand in for a library the package should carry

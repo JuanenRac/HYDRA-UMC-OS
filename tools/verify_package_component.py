@@ -91,8 +91,7 @@ class EveryProgramOfTheDeviceHasAPackage(unittest.TestCase):
 
     def test_every_installer_row_with_a_program_folder_has_a_layout_with_its_units(self) -> None:
         rows = json.loads((ROOT / "provisioning" / "install_plan.json").read_text(encoding="utf-8"))["installers"]
-        # the setup of the machine itself (Wi-Fi setup) is not a program with its own releases
-        programs = {str(r["target"]).rsplit("/", 1)[-1]: r for r in rows if r.get("target") and not str(r["target"]).endswith("/wifi-provision")}
+        programs = {str(r["target"]).rsplit("/", 1)[-1]: r for r in rows if r.get("target")}
         for name, row in sorted(programs.items()):
             with self.subTest(program=name):
                 self.assertIn(name, pc.LAYOUT)
@@ -100,7 +99,11 @@ class EveryProgramOfTheDeviceHasAPackage(unittest.TestCase):
                 self.assertTrue(set(row.get("units") or []) <= set(spec["units"]), spec["units"])
                 targets = {target for _source, target in pc.LAYOUT[name][1]}
                 self.assertTrue({f"systemd/{unit}" for unit in spec["units"]} <= targets, spec["units"])
-                self.assertEqual(spec["user"] is None, name in ("local-technician", "os-agent"), spec["user"])
+                self.assertEqual(spec["user"] is None, name in ("local-technician", "os-agent", "wifi-provision"), spec["user"])
+        # the rest of what the installers put on the machine itself has its package too, and each installer script of the plan is covered by one
+        for script, component in {"install_kiosk.sh": "kiosk", "install_splashscreen.sh": "splash", "install_cm5_base.sh": "base", "install_industrial_gateway.sh": "industrial-stack"}.items():
+            self.assertIn(script, {r["script"] for r in rows})
+            self.assertIn(component, pc.LAYOUT)
         helper = pc.install_spec("helper", "1.0.0")
         self.assertEqual((helper["units"], helper["mainUnit"], helper["user"]), (["hydra-umc-helper.service", "hydra-umc-helper.path"], "hydra-umc-helper.path", None))
 

@@ -19,6 +19,7 @@ on:
         options:
           - all
           - anomaly-detector
+          - base
           - cognitive-node
           - dashboard-ai
           - datalake
@@ -26,7 +27,9 @@ on:
           - docs-qa
           - helper
           - hil-bridge
+          - industrial-stack
           - job-dispatcher
+          - kiosk
           - local-technician
           - node-healing
           - orchestrator
@@ -35,6 +38,7 @@ on:
           - safety-zones
           - semantic-planner
           - server
+          - splash
           - studio
           - swarm-sync
           - telemetry-collector
@@ -44,6 +48,7 @@ on:
           - visual-servoing-api
           - vla-engine
           - voice-ui
+          - wifi-provision
 
 permissions:
   contents: read
@@ -227,6 +232,35 @@ jobs:
           npm ci --omit=dev --ignore-scripts
           find node_modules -name '*.node' -print -quit | grep -q . && { echo "::error::a compiled library appeared: the package must then be built for arm64 with the Node of the device"; exit 1; }
           echo "server libraries: pure JavaScript"
+
+      - name: Draw the boot splash
+        if: ${{ matrix.component == 'splash' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends librsvg2-bin
+          mkdir -p "$PROGRAM_DIR/package"
+          rsvg-convert --width 1920 --height 1080 "$PROGRAM_DIR/images/HYDRA_UMC_SPLASHSCREEN.svg" -o "$PROGRAM_DIR/package/splash.png"
+
+      - name: Build the images of the industrial stack
+        if: ${{ matrix.component == 'industrial-stack' }}
+        run: |
+          set -euo pipefail
+          # the four programs of the stack, each at its newest published release, built here so that the device builds nothing
+          mkdir -p "$PROGRAM_DIR/package/industrial/images"
+          for pair in "gateway-industrial:HYDRA-UMC-GATEWAY-INDUSTRIAL" "opcua-server:HYDRA-UMC-OPCUA-SERVER" "mqtt-broker:HYDRA-UMC-MQTT-BROKER" "mtconnect-adapter:HYDRA-UMC-MTCONNECT-ADAPTER"; do
+            service="${pair%%:*}"; repository="${pair##*:}"
+            tag="$(gh release view --repo "JuanenRac/$repository" --json tagName --jq .tagName)"
+            [[ "$tag" =~ ^v[0-9]+(\.[0-9]+){2,3}$ ]] || { echo "::error::the newest release of $repository has no version tag"; exit 1; }
+            git clone --quiet --depth 1 --branch "$tag" "https://github.com/JuanenRac/${repository}.git" "$RUNNER_TEMP/stack/$repository"
+            docker build --quiet --tag "hydra-umc/$service:packaged" "$RUNNER_TEMP/stack/$repository"
+            echo "- $service: $repository $tag" >> "$GITHUB_STEP_SUMMARY"
+          done
+          # one archive for the four images: the layers they share (the Node base) travel once
+          docker save hydra-umc/gateway-industrial:packaged hydra-umc/opcua-server:packaged hydra-umc/mqtt-broker:packaged hydra-umc/mtconnect-adapter:packaged \
+            | gzip -n -9 > "$PROGRAM_DIR/package/industrial/images/industrial-stack.tar.gz"
+          cp "$RUNNER_TEMP/stack/HYDRA-UMC-GATEWAY-INDUSTRIAL/docker-compose.yml" "$PROGRAM_DIR/package/industrial/docker-compose.yml"
+          ls -l "$PROGRAM_DIR/package/industrial/images"
 
       - name: Pack
         run: |

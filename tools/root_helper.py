@@ -22,8 +22,8 @@ github.com, verified with the key it was installed with, never an older version.
 that are stopped are updated and left stopped. The programs are taken one at a time, the server last; the first failure stops the run. The machine is never
 restarted.
 
-Settings of helper.json (all optional): enabled (false), requireTotp (true), allowFirstInstall (false: only programs already installed), owner (JuanenRac),
-planValidMinutes (15), healthTimeoutS (40), minFreeMb (800). The progress is written in the format `hydra-fleet-update/1` that the server and Studio already read.
+Settings of helper.json (all optional): enabled (false), requireTotp (true), allowFirstInstall (false: only programs already installed), allowSystemHooks (false: a package that
+asks for an action on the system, the boot splash theme or the loading of Docker images, is refused), owner (JuanenRac), planValidMinutes (15), healthTimeoutS (40), minFreeMb (800). The progress is written in the format `hydra-fleet-update/1` that the server and Studio already read.
 Standard library only.
 """
 from __future__ import annotations
@@ -64,8 +64,9 @@ COMMANDS = ("plan", "run", "resume", "rollback")
 # the order of a run: what others use first, the helper itself and then the server last
 ORDER = ["os-agent", "datalake", "twin", "swarm-sync", "telemetry-collector", "anomaly-detector", "detection-hef", "vision-node", "vision-streamer", "visual-servoing-api",
          "vla-engine", "semantic-planner", "safety-zones", "cognitive-node", "docs-qa", "hil-bridge", "production-reports", "node-healing", "local-technician",
-         "job-dispatcher", "orchestrator", "voice-ui", "dashboard-ai", "studio", "helper", "server"]
-DEFAULTS: dict[str, Any] = {"enabled": False, "requireTotp": True, "allowFirstInstall": False, "owner": "JuanenRac", "planValidMinutes": 15, "healthTimeoutS": 40, "minFreeMb": 800}
+         "job-dispatcher", "orchestrator", "voice-ui", "dashboard-ai", "studio", "base", "wifi-provision", "kiosk", "splash", "industrial-stack", "helper", "server"]
+DEFAULTS: dict[str, Any] = {"enabled": False, "requireTotp": True, "allowFirstInstall": False, "allowSystemHooks": False, "owner": "JuanenRac", "planValidMinutes": 15, "healthTimeoutS": 40,
+                            "minFreeMb": 800}
 SECRET_TEXT = re.compile(r"(?i)((?:secret|token|passw(?:or)?d|passphrase|jwt|api[_-]?key)\w*\s*[=:]\s*)\S+")
 
 
@@ -528,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.request is not None and arguments.request.parent != arguments.state.parent:
         print("HELPER=FAIL the request must be beside the state file", file=sys.stderr)
         return 64
-    device = pi.Device(health_timeout_s=settings["healthTimeoutS"])
+    device = pi.Device(health_timeout_s=settings["healthTimeoutS"], allow_hooks=settings["allowSystemHooks"])
     helper = Helper(arguments.state, device, settings, Door(arguments.private, arguments.seed_file), arguments.private / "downloads")
     if arguments.command == "plan":
         return helper.plan()

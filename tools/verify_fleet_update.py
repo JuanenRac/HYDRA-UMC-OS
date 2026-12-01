@@ -335,6 +335,15 @@ class FleetTests(unittest.TestCase):
         environment.state = fu.make_plan(environment, only={"datalake"})
         self.assertEqual(self.row(environment, "semantic-planner")["reason"], "not_asked" if self.row(environment, "semantic-planner")["action"] == "skip" else "installed_newer")
 
+    def test_with_building_on_the_device_off_no_program_that_would_be_built_there_is_updated(self) -> None:
+        self.assertTrue(fu.DEFAULTS["buildOnDevice"])
+        self.assertEqual(self.row(self.planned(), "datalake")["action"], "update")
+        environment = self.planned(buildOnDevice=False)
+        self.assertEqual([r["name"] for r in environment.state["services"] if r["action"] == "update"], [])
+        self.assertEqual((self.row(environment, "datalake")["action"], self.row(environment, "datalake")["reason"]), ("skip", "build_on_device_off"))
+        self.go(environment)
+        self.assertFalse([c for c in self.device.calls if c[0] == "bash" and "install_" in c[1]])
+
     # ---- the way in -----------------------------------------------------------------------------------------------------------------------------------
     def test_every_program_is_updated_in_order_with_its_steps_and_the_run_ends_done(self) -> None:
         self.device.releases["HYDRA-UMC-SERVER"] = "v1.0.0"
