@@ -297,6 +297,8 @@ run install -m 0644 "$ROOT/images/HYDRA_UMC_SPLASHSCREEN.svg" "$KIOSK_DIR/HYDRA_
 run install -m 0644 "$ROOT/provisioning/kiosk/splash.html" "$KIOSK_DIR/splash.html"
 run install -m 0755 "$ROOT/provisioning/kiosk/kiosk-session.sh" "$KIOSK_DIR/kiosk-session.sh"
 run install -m 0755 "$ROOT/provisioning/kiosk/kiosk-session-wayland.sh" "$KIOSK_DIR/kiosk-session-wayland.sh"
+# the version of what is installed, which the root helper reads to know whether a package of this program is newer
+run install -m 0644 "$ROOT/hydra-umc.project.json" "$KIOSK_DIR/hydra-umc.project.json"
 
 # Autologin on the physical console (tty1) - the standard, minimal way to
 # reach a graphical kiosk session on a Lite install with no display manager.

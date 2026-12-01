@@ -109,6 +109,17 @@ LAYOUT: dict[str, Entry] = {
     "visual-servoing-api": _python("visual-servoing-api"),
     "vla-engine": _python("vla-engine"),
     "voice-ui": _python("voice-ui", None, ("deploy", "deploy")),
+    # what the installers of this repository put on the machine itself, from the release of this repository: the setup of Wi-Fi, the HDMI kiosk, the boot splash, the base
+    # (the installers and the `hydra-umc-os` command) and the Docker stack of the industrial gateway, whose images are built in GitHub Actions (`package/industrial/`)
+    "wifi-provision": _entry("HYDRA-UMC-OS", [("provisioning/wifi_provision.py", "wifi_provision.py"), ("provisioning/secret_output.py", "secret_output.py"),
+                                              ("provisioning/device_identity.py", "device_identity.py")], ("hydra-umc-wifi-provision.service",)),
+    "kiosk": _entry("HYDRA-UMC-OS", [("images/HYDRA_UMC_SPLASHSCREEN.svg", "HYDRA_UMC_SPLASHSCREEN.svg"), ("provisioning/kiosk/splash.html", "splash.html"),
+                                     ("provisioning/kiosk/kiosk-session.sh", "kiosk-session.sh"), ("provisioning/kiosk/kiosk-session-wayland.sh", "kiosk-session-wayland.sh")]),
+    "splash": _entry("HYDRA-UMC-OS", [("package/splash.png", "splash.png"), ("provisioning/plymouth/hydra-umc-os.plymouth", "hydra-umc-os.plymouth"),
+                                      ("provisioning/plymouth/hydra-umc-os.script", "hydra-umc-os.script")]),
+    "base": _entry("HYDRA-UMC-OS", [("provisioning", "provisioning"), ("tools", "tools"), ("config", "config")]),
+    "industrial-stack": _entry("HYDRA-UMC-OS", [("provisioning/industrial/docker-compose.packaged.yml", "docker-compose.packaged.yml"), ("package/industrial/docker-compose.yml", "docker-compose.yml"),
+                                                ("package/industrial/images", "images")], ("hydra-umc-industrial-stack.service",)),
 }
 
 
@@ -138,7 +149,7 @@ def install_spec(component: str, version: str) -> dict:
             "user": own.get("user", row.get("user")), "homeInData": component in generation.get("home_in_data", []), "userDirs": user_dirs,
             "stateDirs": user_dirs + root_dirs, "health": health, "python": config["python"] if pydeps else None,
             "needsFiles": own.get("needsFiles", []), "createIfMissing": own.get("createIfMissing", []), "wrappers": own.get("wrappers", []),
-            "aptPackages": own.get("aptPackages", [])}
+            "aptPackages": own.get("aptPackages", []), "noRestart": own.get("noRestart", []), "systemFiles": own.get("systemFiles", []), "hooks": own.get("hooks", [])}
 
 
 # what proves that a build or a checkout is complete, beyond the sources themselves being there
@@ -328,7 +339,7 @@ def build(component: str, repo: Path, out: Path) -> tuple[Path, str, str]:
             info.uname = info.gname = ""
             info.mtime = epoch
             # what runs is executable whatever the machine that packs it says: the programs of the build and the scripts of bin/
-            info.mode = 0o755 if info.mode & 0o111 or arcname.startswith("bin/") or arcname in (component, f"hydra-umc-{component}") else 0o644
+            info.mode = 0o755 if info.mode & 0o111 or arcname.startswith("bin/") or arcname.endswith(".sh") or arcname in (component, f"hydra-umc-{component}") else 0o644
             with open(path, "rb") as handle:
                 tar.addfile(info, handle)
 

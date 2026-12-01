@@ -1,0 +1,20 @@
+# =============================================================================
+# HYDRA-UMC-OS - provisioning/industrial/docker-compose.packaged.yml
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# Used together with the docker-compose.yml of HYDRA-UMC-GATEWAY-INDUSTRIAL by the package `industrial-stack`: every service runs from the image that the package
+# carries (built in GitHub Actions, loaded by the root helper) and nothing is built on the device. `!reset` needs Docker Compose 2.24 or newer (Debian trixie has 2.26).
+services:
+  gateway-industrial:
+    image: hydra-umc/gateway-industrial:packaged
+    build: !reset null
+  opcua-server:
+    image: hydra-umc/opcua-server:packaged
+    build: !reset null
+  mqtt-broker:
+    image: hydra-umc/mqtt-broker:packaged
+    build: !reset null
+  mtconnect-adapter:
+    image: hydra-umc/mtconnect-adapter:packaged
+    build: !reset null

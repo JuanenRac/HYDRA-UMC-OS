@@ -1,0 +1,26 @@
+# =============================================================================
+# HYDRA-UMC-OS - Industrial gateway stack (Docker Compose) from the images of its package
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# Starts the gateway, the OPC UA server, the MQTT broker and the MTConnect adapter from the images that the package `industrial-stack` carries and the root helper loaded
+# (nothing is built on the device). The secrets are the ones of /etc/hydra-umc/gateway.env, made by provisioning/install_industrial_gateway.sh. The unit is not enabled by
+# the package: the first installation by hand does that, and the helper only restarts it when it was running.
+[Unit]
+Description=HYDRA-UMC industrial gateway stack (Docker Compose, prebuilt images)
+Documentation=https://github.com/JuanenRac/HYDRA-UMC-OS
+Requires=docker.service
+After=docker.service network-online.target
+ConditionPathExists=/etc/hydra-umc/gateway.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/hydra-umc/industrial-stack
+ExecStart=/usr/bin/docker compose --env-file /etc/hydra-umc/gateway.env -f docker-compose.yml -f docker-compose.packaged.yml up -d --no-build --remove-orphans
+ExecStop=/usr/bin/docker compose --env-file /etc/hydra-umc/gateway.env -f docker-compose.yml -f docker-compose.packaged.yml stop
+TimeoutStartSec=300
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

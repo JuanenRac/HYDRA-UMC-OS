@@ -65,6 +65,13 @@ CONFIG_PATH = re.compile(r"^/etc/hydra-umc(-[a-z0-9-]+)?/[A-Za-z0-9._-]+$")
 WRAPPER_PATH = re.compile(r"^/usr/local/bin/hydra-umc-[a-z0-9-]+$")
 NEEDED_PATH = re.compile(r"^(/etc/hydra-umc(-[a-z0-9-]+)?/[A-Za-z0-9._-]+|/usr/local/bin/hydra-umc-[a-z0-9-]+)$")
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{1,60}$")
+# the only places outside the program where a package may put a file, each one of the family's own (a package never chooses another system file)
+SYSTEM_FILES = frozenset({"/usr/share/plymouth/themes/hydra-umc-os/splash.png", "/usr/share/plymouth/themes/hydra-umc-os/hydra-umc-os.plymouth",
+                          "/usr/share/plymouth/themes/hydra-umc-os/hydra-umc-os.script"})
+SOURCE_PATH = re.compile(r"^(?!\.{1,2}(/|$))[A-Za-z0-9._-]+(/(?!\.{1,2}(/|$))[A-Za-z0-9._-]+)*$")
+# the only actions a package may ask for after its files are in place; they run only when the helper allows them (`allowSystemHooks`)
+HOOKS = ("plymouth-theme", "docker-load")
+PLYMOUTH_THEME = ["plymouth-set-default-theme", "-R", "hydra-umc-os"]
 JOURNAL_BAD = re.compile(r"ModuleNotFoundError|ImportError|No such file or directory|FileNotFoundError|cannot find module", re.I)
 Sh = Callable[..., "tuple[int, str]"]
 
@@ -107,9 +114,9 @@ class Device:
 
     def __init__(self, fsroot: Path = Path("/"), *, sh: Sh = default_sh, health: Callable[[str], int] = default_health, sleep: Callable[[float], None] = time.sleep,
                  chown: Callable[[Path, str], None] = default_chown, trusted_key: str | None = None, python_version: str | None = None,
-                 health_timeout_s: int = 40, say: Callable[[str], None] = lambda text: None) -> None:
+                 health_timeout_s: int = 40, say: Callable[[str], None] = lambda text: None, allow_hooks: bool = False) -> None:
         self.fsroot, self.sh, self.health, self.sleep, self.chown, self.say = Path(fsroot), sh, health, sleep, chown, say
-        self.trusted_key, self.health_timeout_s = trusted_key, health_timeout_s
+        self.trusted_key, self.health_timeout_s, self.allow_hooks = trusted_key, health_timeout_s, allow_hooks
         self.python_version = python_version or f"{sys.version_info[0]}.{sys.version_info[1]}"
 
     def path(self, absolute: str) -> Path:
@@ -157,6 +164,18 @@ def check_spec(spec: Any, component: str, version: str) -> dict[str, Any]:
             raise bad("a command to write is outside /usr/local/bin/hydra-umc-*")
     if not all(NEEDED_PATH.match(str(p)) for p in spec.get("needsFiles", [])) or not all(PACKAGE_NAME.match(str(p)) for p in spec.get("aptPackages", [])):
         raise bad("a requirement is not a file or package of the family")
+    no_restart = spec.get("noRestart", [])
+    if not isinstance(no_restart, list) or not all(isinstance(u, str) and u in units for u in no_restart):
+        raise bad("a unit that is not restarted is not one of the units")
+    system_files = spec.get("systemFiles", [])
+    if not isinstance(system_files, list) or len(system_files) > 16:
+        raise bad("the system files are not a short list")
+    for item in system_files:
+        if not (isinstance(item, dict) and item.get("path") in SYSTEM_FILES and SOURCE_PATH.match(str(item.get("source"))) and item.get("mode") in ("0644", "0755")):
+            raise bad("a system file is not one the family may write")
+    hooks = spec.get("hooks", [])
+    if not isinstance(hooks, list) or not all(h in HOOKS for h in hooks):
+        raise bad("an action after the files is not one of the family")
     health = spec.get("health")
     if health is not None and not (isinstance(health.get("port"), int) and 0 < health["port"] < 65536 and re.fullmatch(r"/[A-Za-z0-9/_-]*", str(health.get("path")))):
         raise bad("the health route is not a plain local route")
@@ -184,6 +203,8 @@ def check_requirements(device: Device, spec: dict[str, Any], first: bool) -> Non
     missing = [p for p in spec.get("aptPackages", []) if device.sh(["dpkg", "-s", p])[0] != 0]
     if missing:
         raise InstallError("missing_system_package", " ".join(missing))
+    if spec.get("hooks") and not device.allow_hooks:
+        raise InstallError("hooks_off", "this package asks for an action on the system (" + ", ".join(spec["hooks"]) + ") and allowSystemHooks is off")
     if first:
         absent = [p for p in spec.get("needsFiles", []) if not device.path(p).is_file()]
         if absent:
@@ -203,7 +224,31 @@ def planned_files(device: Device, release: Path, spec: dict[str, Any]) -> dict[s
         files[f"/etc/systemd/system/{name}"] = (text.encode("utf-8"), 0o644)
     for item in spec.get("wrappers", []):
         files[item["path"]] = (item["content"].encode("utf-8"), 0o755)
+    for item in spec.get("systemFiles", []):
+        source = release / item["source"]
+        if not source.is_file() or source.is_symlink():
+            raise InstallError("bad_package", f"the package does not carry {item['source']}")
+        files[item["path"]] = (source.read_bytes(), int(item["mode"], 8))
     return files
+
+
+def run_hooks(device: Device, spec: dict[str, Any], release: Path, changed: bool) -> None:
+    """The actions a package asked for, once its files are in place: `plymouth-theme` only when a file changed, `docker-load` for every image the package carries."""
+    if not spec.get("hooks") or not device.allow_hooks:
+        return
+    for hook in spec["hooks"]:
+        if hook == "plymouth-theme" and changed:
+            rc, out = device.sh(PLYMOUTH_THEME, 600)
+            if rc != 0:
+                raise InstallError("hook_failed", f"{hook}: {out.strip()[-160:]}")
+        elif hook == "docker-load":
+            images = sorted((release / "images").glob("*.tar.gz")) if (release / "images").is_dir() else []
+            if not images:
+                raise InstallError("bad_package", "the package does not carry its images")
+            for image in images:
+                rc, out = device.sh(["docker", "load", "-i", str(image)], 900)
+                if rc != 0:
+                    raise InstallError("hook_failed", f"{hook}: {out.strip()[-160:]}")
 
 
 def write_file(target: Path, content: bytes, mode: int) -> None:
@@ -348,7 +393,7 @@ def install(package: Path, device: Device, *, allow_first_install: bool = False)
         check_requirements(device, spec, first)
         make_accounts_and_folders(device, name, spec)
     units = list((spec or {}).get("units", []))
-    running = active_units(device, units)
+    running = [u for u in active_units(device, units) if u not in (spec or {}).get("noRestart", [])]
     mode = prepare_layout(device, name, spec, bool(spec and spec.get("mainUnit") in running))
     settings = {**dr.DEFAULTS, "stateDirs": list((spec or {}).get("stateDirs", []))}
     try:
@@ -366,8 +411,10 @@ def install(package: Path, device: Device, *, allow_first_install: bool = False)
                     target.mkdir(parents=True)
                     device.chown(target, spec["user"])
                     dr.link_state(component, component.releases / release, [folder])
-            if keep_and_write(device, planned_files(device, component.releases / release, spec), record_path(component, release)) and units:
+            changed = keep_and_write(device, planned_files(device, component.releases / release, spec), record_path(component, release))
+            if changed and units:
                 reload_units(device)
+            run_hooks(device, spec, component.releases / release, changed)
         if mode == "first":
             links.relative_link(component.link, device.root / name)
         if spec:
@@ -416,8 +463,8 @@ def rollback(name: str, device: Device) -> dict[str, Any]:
     if not state["current"] or not path or not path.is_dir():
         raise InstallError("no_earlier_release", name)
     spec_file = component.releases / state["current"]["release"] / pc.SPEC_NAME
-    units = json.loads(spec_file.read_text(encoding="utf-8")).get("units", []) if spec_file.is_file() else []
-    running = active_units(device, [u for u in units if UNIT.match(u)])
+    written = json.loads(spec_file.read_text(encoding="utf-8")) if spec_file.is_file() else {}
+    running = [u for u in active_units(device, [u for u in written.get("units", []) if UNIT.match(u)]) if u not in written.get("noRestart", [])]
     if not go_back(device, name, running):
         raise InstallError("rollback_failed", name, rolled_back=False)
     return {"name": name, "version": previous.get("version"), "restarted": running}

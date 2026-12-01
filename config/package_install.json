@@ -12,6 +12,15 @@
     "vla-engine": {"rootDirs": ["workspace"]},
     "local-technician": {"wrappers": [{"path": "/usr/local/bin/hydra-umc-local-technician", "content": "#!/usr/bin/env sh\nexport PYTHONPATH=/opt/hydra-umc/local-technician/src\n# optional settings, one NAME=value per line\nif [ -r /etc/hydra-umc-local-technician/local-technician.env ]; then\n  set -a\n  . /etc/hydra-umc-local-technician/local-technician.env\n  set +a\nfi\nexec /usr/bin/python3 -m hydra_umc_local_technician.cli \"$@\"\n"}]},
     "vision-streamer": {"units": ["hydra-umc-vision-streamer@.service"], "mainUnit": null, "user": "hydra-umc-vision-streamer", "aptPackages": ["python3-opencv", "v4l-utils"]},
-    "os-agent": {"units": ["hydra-umc-agent.service"], "mainUnit": "hydra-umc-agent.service", "needsFiles": ["/usr/local/bin/hydra-umc-agent"]}
+    "os-agent": {"units": ["hydra-umc-agent.service"], "mainUnit": "hydra-umc-agent.service", "needsFiles": ["/usr/local/bin/hydra-umc-agent"]},
+    "wifi-provision": {"mainUnit": null, "noRestart": ["hydra-umc-wifi-provision.service"]},
+    "kiosk": {"mainUnit": null},
+    "splash": {"mainUnit": null, "aptPackages": ["plymouth"], "hooks": ["plymouth-theme"], "systemFiles": [
+      {"path": "/usr/share/plymouth/themes/hydra-umc-os/splash.png", "source": "splash.png", "mode": "0644"},
+      {"path": "/usr/share/plymouth/themes/hydra-umc-os/hydra-umc-os.plymouth", "source": "hydra-umc-os.plymouth", "mode": "0644"},
+      {"path": "/usr/share/plymouth/themes/hydra-umc-os/hydra-umc-os.script", "source": "hydra-umc-os.script", "mode": "0644"}]},
+    "base": {"mainUnit": null, "wrappers": [{"path": "/usr/local/bin/hydra-umc-os", "content": "#!/usr/bin/env sh\nexec /usr/bin/python3 /opt/hydra-umc/base/provisioning/hydra_umc_os.py \"$@\"\n"}]},
+    "industrial-stack": {"units": ["hydra-umc-industrial-stack.service"], "mainUnit": "hydra-umc-industrial-stack.service", "needsFiles": ["/etc/hydra-umc/gateway.env"],
+                         "aptPackages": ["docker.io", "docker-cli", "docker-compose"], "hooks": ["docker-load"]}
   }
 }

@@ -26,6 +26,8 @@ run install -d -o root -g root -m 0755 "$TARGET"
 run install -m 0755 "$ROOT/provisioning/wifi_provision.py" "$TARGET/wifi_provision.py"
 run install -m 0644 "$ROOT/provisioning/secret_output.py" "$TARGET/secret_output.py"
 run install -m 0644 "$ROOT/provisioning/device_identity.py" "$TARGET/device_identity.py"
+# the version of what is installed, which the root helper reads to know whether a package of this program is newer
+run install -m 0644 "$ROOT/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"
 # the backups that root restores live in a folder of root alone, not in one the account of the agent owns
 run install -d -o root -g root -m 0700 /var/lib/hydra-umc-rollback
 run python3 "$ROOT/provisioning/rollback.py" backup /etc/systemd/system/hydra-umc-wifi-provision.service \

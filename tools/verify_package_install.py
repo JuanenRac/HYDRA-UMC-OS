@@ -384,6 +384,134 @@ class HelperTests(Base):
         self.assertEqual((body["planId"], body["code"], "extra" in body), ("", "", False))
 
 
+class MachineProgramTests(Base):
+    """The Wi-Fi setup, the kiosk, the boot splash, the base and the industrial stack travel as packages like the programs, with the few things they do on the system closed to a list."""
+
+    def machine_package(self, component: str, version: str, spec_change=None) -> Path:
+        extra: dict[str, str] = {}
+        for source, _target in pc.LAYOUT[component][1]:
+            if source.startswith("systemd/") or source == pc.MANIFEST:
+                continue
+            extra[f"{source}/industrial-stack.tar.gz" if source.endswith("/images") else f"{source}/x.txt" if source in ("provisioning", "tools", "config") else source] = "text\n"
+        return self.package(component, version, extra=extra, spec_change=spec_change)
+
+    def test_every_new_component_has_its_closed_description(self) -> None:
+        for component in ("wifi-provision", "kiosk", "splash", "base", "industrial-stack"):
+            with self.subTest(component=component):
+                spec = pc.install_spec(component, "1.0.0")
+                self.assertEqual(pi.check_spec(spec, component, "1.0.0"), spec)
+        self.assertEqual(pc.install_spec("wifi-provision", "1.0.0")["noRestart"], ["hydra-umc-wifi-provision.service"])
+        self.assertEqual(pc.install_spec("splash", "1.0.0")["hooks"], ["plymouth-theme"])
+        self.assertEqual(pc.install_spec("industrial-stack", "1.0.0")["hooks"], ["docker-load"])
+        self.assertEqual(pc.install_spec("base", "1.0.0")["wrappers"][0]["path"], "/usr/local/bin/hydra-umc-os")
+
+    def test_a_description_outside_the_closed_lists_is_refused(self) -> None:
+        good = pc.install_spec("splash", "1.0.0")
+        for change in (lambda s: s["systemFiles"].append({"path": "/etc/passwd", "source": "splash.png", "mode": "0644"}),
+                       lambda s: s["systemFiles"].append({"path": "/usr/share/plymouth/themes/hydra-umc-os/splash.png", "source": "../x", "mode": "0644"}),
+                       lambda s: s["systemFiles"].append({"path": "/usr/share/plymouth/themes/hydra-umc-os/splash.png", "source": "splash.png", "mode": "4755"}),
+                       lambda s: s["hooks"].append("rm-everything"),
+                       lambda s: s.update(noRestart=["hydra-umc-other.service"])):
+            spec = json.loads(json.dumps(good))
+            change(spec)
+            with self.assertRaises(pi.InstallError) as caught:
+                pi.check_spec(spec, "splash", "1.0.0")
+            self.assertEqual(caught.exception.code, "bad_package")
+
+    def test_the_scripts_of_a_package_are_executable_whatever_the_packing_machine_says(self) -> None:
+        import tarfile
+        built = self.machine_package("kiosk", "0.6.5")
+        with tarfile.open(built, "r:gz") as tar:
+            modes = {m.name: m.mode for m in tar.getmembers()}
+        self.assertEqual((modes["kiosk-session.sh"], modes["kiosk-session-wayland.sh"], modes["splash.html"]), (0o755, 0o755, 0o644))
+
+    def test_the_wifi_setup_is_updated_without_restarting_the_unit_that_may_be_serving_a_setup(self) -> None:
+        folder = self.old_install("wifi-provision", "0.6.4")
+        self.system.active.add("hydra-umc-wifi-provision.service")
+        done = pi.install(self.machine_package("wifi-provision", "0.6.5"), self.device)
+        self.assertEqual((done["mode"], done["restarted"], self.version("wifi-provision")), ("migrated", [], "0.6.5"))
+        self.assertEqual(self.system.ran("systemctl", "restart"), [])
+        self.assertTrue(folder.is_symlink() or folder.is_dir())
+        self.assertIn("wifi-provision 0.6.5", self.unit("hydra-umc-wifi-provision.service"))
+
+    def test_the_base_puts_the_command_of_the_installers_beside_its_files_and_not_in_a_checkout(self) -> None:
+        done = pi.install(self.machine_package("base", "0.6.5"), self.device, allow_first_install=True)
+        self.assertEqual(done["mode"], "first")
+        wrapper = self.device.path("/usr/local/bin/hydra-umc-os")
+        self.assertIn("/opt/hydra-umc/base/provisioning/hydra_umc_os.py", wrapper.read_text(encoding="utf-8"))
+        self.assertTrue((self.device.root / "base" / "provisioning" / "x.txt").is_file())
+
+    def test_the_splash_changes_the_theme_only_when_the_helper_allows_actions_and_only_when_a_file_changed(self) -> None:
+        self.system.packages.add("plymouth")
+        with self.assertRaises(pi.InstallError) as caught:
+            pi.install(self.machine_package("splash", "0.6.5"), self.device, allow_first_install=True)
+        self.assertEqual(caught.exception.code, "hooks_off")
+        self.assertFalse(self.device.path("/usr/share/plymouth/themes/hydra-umc-os/splash.png").exists())
+        self.device.allow_hooks = True
+        pi.install(self.machine_package("splash", "0.6.5"), self.device, allow_first_install=True)
+        self.assertTrue(self.device.path("/usr/share/plymouth/themes/hydra-umc-os/splash.png").is_file())
+        self.assertEqual(self.system.ran("plymouth-set-default-theme"), [["plymouth-set-default-theme", "-R", "hydra-umc-os"]])
+        pi.install(self.machine_package("splash", "0.6.6"), self.device)
+        self.assertEqual(len(self.system.ran("plymouth-set-default-theme")), 1)
+
+    def test_a_theme_that_cannot_be_set_puts_the_old_files_back(self) -> None:
+        self.system.packages.add("plymouth")
+        self.device.allow_hooks = True
+        pi.install(self.machine_package("splash", "0.6.5"), self.device, allow_first_install=True)
+        theme = self.device.path("/usr/share/plymouth/themes/hydra-umc-os/hydra-umc-os.script")
+        old = theme.read_text(encoding="utf-8")
+        real = self.system.sh
+        self.device.sh = lambda argv, timeout=300: (1, "initramfs failed") if argv[0] == "plymouth-set-default-theme" else real(argv, timeout)
+        # a changed file in the new release, so that the hook runs and fails
+        with self.assertRaises(pi.InstallError) as caught:
+            pi.install(self.package_with("splash", "0.6.7", {"provisioning/plymouth/hydra-umc-os.script": "new script\n"}), self.device)
+        self.assertEqual((caught.exception.code, caught.exception.rolled_back), ("hook_failed", True))
+        self.assertEqual(theme.read_text(encoding="utf-8"), old)
+        self.assertEqual(self.version("splash"), "0.6.5")
+
+    def package_with(self, component: str, version: str, changes: dict[str, str]) -> Path:
+        extra = {source: "text\n" for source, _t in pc.LAYOUT[component][1] if not source.startswith("systemd/") and source != pc.MANIFEST}
+        extra.update(changes)
+        return self.package(component, version, extra=extra)
+
+    def test_the_industrial_stack_loads_its_images_and_builds_nothing(self) -> None:
+        self.system.packages.update({"docker.io", "docker-cli", "docker-compose"})
+        gateway = self.device.path("/etc/hydra-umc/gateway.env")
+        gateway.parent.mkdir(parents=True)
+        gateway.write_text("GATEWAY_JWT_SECRET=x\n", encoding="utf-8")
+        with self.assertRaises(pi.InstallError) as caught:
+            pi.install(self.machine_package("industrial-stack", "0.6.5"), self.device, allow_first_install=True)
+        self.assertEqual(caught.exception.code, "hooks_off")
+        self.device.allow_hooks = True
+        done = pi.install(self.machine_package("industrial-stack", "0.6.5"), self.device, allow_first_install=True)
+        self.assertEqual((done["mode"], done["restarted"]), ("first", []))
+        loads = self.system.ran("docker", "load")
+        self.assertEqual(len(loads), 1)
+        self.assertTrue(Path(loads[0][-1]).as_posix().endswith("images/industrial-stack.tar.gz"))
+        self.assertEqual(self.system.ran("docker", "build"), [])
+        self.assertIn("industrial-stack 0.6.5", self.unit("hydra-umc-industrial-stack.service"))
+
+    def test_a_stack_whose_images_cannot_be_loaded_is_not_left_half_installed(self) -> None:
+        self.system.packages.update({"docker.io", "docker-cli", "docker-compose"})
+        gateway = self.device.path("/etc/hydra-umc/gateway.env")
+        gateway.parent.mkdir(parents=True)
+        gateway.write_text("GATEWAY_JWT_SECRET=x\n", encoding="utf-8")
+        self.device.allow_hooks = True
+        real = self.system.sh
+        self.device.sh = lambda argv, timeout=300: (1, "no space left") if argv[:2] == ["docker", "load"] else real(argv, timeout)
+        with self.assertRaises(pi.InstallError) as caught:
+            pi.install(self.machine_package("industrial-stack", "0.6.5"), self.device, allow_first_install=True)
+        self.assertEqual((caught.exception.code, caught.exception.rolled_back), ("hook_failed", True))
+        self.assertFalse((self.device.unit_dir / "hydra-umc-industrial-stack.service").exists())
+
+    def test_the_actions_on_the_system_are_off_until_root_allows_them(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertFalse(rh.load_settings(Path(folder) / "helper.json")["allowSystemHooks"])
+            (Path(folder) / "helper.json").write_text('{"enabled": true, "allowSystemHooks": true}', encoding="utf-8")
+            self.assertTrue(rh.load_settings(Path(folder) / "helper.json")["allowSystemHooks"])
+        self.assertFalse(pi.Device().allow_hooks)
+
+
 class SwitchTests(unittest.TestCase):
     def test_everything_is_off_until_root_says_otherwise(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
