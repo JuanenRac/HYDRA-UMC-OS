@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- **The update of every installed program asks a signed release tag of every program by default:** `requireSignedTags` in `fleet-update.json` is now `true` unless the file says otherwise (it was `false`, which asked it only of the programs of `signedTags`). A program whose tag does not verify with `git verify-tag` stays untouched and is reported as `failed` with `tag_unsigned`, so Studio can say why; turning the setting off in the root-owned file brings back the earlier behaviour. `allowed_signers` must be installed on the device. A new case in `tools/verify_fleet_update.py` covers the default and the reason; four existing cases that relied on the list alone now turn the setting off explicitly.
 - **The coverage floor of the tests follows the measured value:** it goes from 85 to 96 percent, so a drop in the coverage of the tests is caught by the CI.
 
 - **The Wi-Fi set-up page can show the password while it is typed:** a "Show the password" box under the field (hidden by default). A check of the set-up verifier and a new check (tools/check_password_eye.py, run by its own workflow) fail when a password field is added without one.
