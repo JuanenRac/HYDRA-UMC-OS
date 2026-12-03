@@ -403,6 +403,34 @@ def latest_release(env: Env, repo: str) -> dict[str, Any] | None:
         return None
 
 
+def signature_notice(env: Env, row: dict[str, Any], release: dict[str, Any] | None) -> str:
+    """A warning for the plan: why the release tag of a program that is to be updated is not expected to verify, or "" (it may, or it cannot be told). Nothing is fetched or
+    installed: it reads the tag of the release from GitHub (an annotated tag carries the signature that `git verify-tag` checks; a lightweight one cannot be signed) and whether
+    the device has any trusted signing key. The run still checks the tag for real, and stops that program with `tag_unsigned` when it does not verify."""
+    if release is None or not needs_signed_tag(env, row):
+        return ""
+    if not signer_options(env):
+        return "no_trusted_keys"
+    owner, tag = str(env.config["owner"]), release["tag"]
+    try:
+        ref = env.http(f"https://api.github.com/repos/{owner}/{row['repo']}/git/ref/tags/{tag}")
+        obj = ref.get("object") if isinstance(ref, dict) else None
+        if not isinstance(obj, dict) or not isinstance(obj.get("type"), str):
+            return ""
+        if obj["type"] != "tag":
+            return "tag_not_annotated"
+        sha = obj.get("sha")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            return ""
+        annotated = env.http(f"https://api.github.com/repos/{owner}/{row['repo']}/git/tags/{sha}")
+        verification = annotated.get("verification") if isinstance(annotated, dict) else None
+        if isinstance(verification, dict) and not verification.get("signature"):
+            return "tag_not_signed"
+    except (OSError, ValueError, urllib.error.URLError):
+        return ""
+    return ""
+
+
 def classify(row: dict[str, Any], dirty: bool, release: dict[str, Any] | None, include_inactive: bool) -> tuple[str, str]:
     installed = vtuple(row["installed"])
     if row["name"] in SKIP_NAMES:
@@ -475,6 +503,8 @@ def make_plan(env: Env, include_inactive: bool = False, only: set[str] | None = 
                 row["detail"] = f"needs rustc {wanted}; the device has {'.'.join(map(str, have))}"
         if row["action"] == "update" and row.get("mode") != "package" and not env.config["buildOnDevice"]:
             row["action"], row["reason"] = "skip", "build_on_device_off"
+        if row["action"] == "update" and row.get("mode") != "package" and not row["reason"]:
+            row["reason"] = signature_notice(env, row, rel)     # a warning only: the program stays "update" and the run decides
         rows.append(row)
         if svc["name"] == "server":     # the frontend travels with the server: it is built from its newest release before the installer runs
             srel = release("HYDRA-UMC-STUDIO")
