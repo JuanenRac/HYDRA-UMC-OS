@@ -469,7 +469,7 @@ class FleetTests(unittest.TestCase):
 
     def test_a_tag_that_does_not_verify_is_refused_only_when_signed_tags_are_required(self) -> None:
         self.device.verify_tag_ok = False
-        environment = self.planned(verifyInstallerCheckout=False)
+        environment = self.planned(verifyInstallerCheckout=False, requireSignedTags=False)
         self.go(environment, {"datalake"})
         self.assertEqual(self.row(environment, "datalake")["state"], "done")
         self.device = Device(Path(self.tmp.name) / "second")
@@ -477,6 +477,23 @@ class FleetTests(unittest.TestCase):
         environment = self.planned(requireSignedTags=True)
         self.go(environment, {"datalake"})
         self.assertEqual(self.row(environment, "datalake")["error"], "tag_unsigned")
+
+    def test_by_default_every_program_needs_a_tag_that_verifies_and_the_refusal_says_why(self) -> None:
+        self.assertTrue(fu.DEFAULTS["requireSignedTags"])
+        self.device.verify_tag_ok = False
+        environment = self.planned(verifyInstallerCheckout=False)
+        self.assertTrue(fu.needs_signed_tag(environment, {"name": "datalake"}))
+        self.assertEqual(environment.state["requireSignedTags"], True)
+        self.assertEqual(self.go(environment, {"datalake"}), fu.EXIT_FAILED)
+        row = self.row(environment, "datalake")
+        self.assertEqual((row["state"], row["error"]), ("failed", "tag_unsigned"))
+        # nothing of the program was installed
+        self.assertFalse([c for c in self.device.calls if c[0] == "bash" and c[1] == "-c"])
+        # a program whose tag verifies goes on as before
+        self.device = Device(Path(self.tmp.name) / "signed")
+        environment = self.planned(verifyInstallerCheckout=False)
+        self.go(environment, {"datalake"})
+        self.assertEqual(self.row(environment, "datalake")["state"], "done")
 
     def test_too_little_disk_blocks_the_run_before_any_change(self) -> None:
         self.device.free = 300
@@ -581,7 +598,7 @@ class FleetTests(unittest.TestCase):
         path.write_text("{bad", encoding="utf-8")
         self.assertEqual(fu.load_config(path, warnings.append), fu.DEFAULTS)
         self.assertEqual(fu.load_config(None), fu.DEFAULTS)
-        self.assertFalse(fu.DEFAULTS["requireSignedTags"])
+        self.assertTrue(fu.DEFAULTS["requireSignedTags"])
 
     def test_secrets_are_not_written_to_the_file(self) -> None:
         self.assertEqual(fu.redact("token=abc123 password: hunter2"), "token=*** password: ***")
@@ -743,7 +760,7 @@ class FleetTests(unittest.TestCase):
         self.device.verify_tag_ok = False
         self.device.releases["HYDRA-UMC-SERVER"] = "v1.0.0"
         self.device.releases["HYDRA-UMC-STUDIO"] = "v1.0.0"
-        environment = self.planned(verifyInstallerCheckout=False)
+        environment = self.planned(verifyInstallerCheckout=False, requireSignedTags=False)
         self.assertEqual(self.go(environment), fu.EXIT_FAILED)
         self.assertEqual(self.row(environment, "datalake")["state"], "done")
         self.assertEqual(self.row(environment, "semantic-planner")["state"], "done")
@@ -755,11 +772,11 @@ class FleetTests(unittest.TestCase):
         self.device.verify_tag_ok = False
         self.device.releases["HYDRA-UMC-SERVER"] = "v1.0.0"
         self.device.releases["HYDRA-UMC-STUDIO"] = "v1.0.0"
-        environment = self.planned(signedTags=[], verifyInstallerCheckout=False)
+        environment = self.planned(signedTags=[], verifyInstallerCheckout=False, requireSignedTags=False)
         self.assertEqual(self.go(environment), 0)
         self.assertEqual(self.row(environment, "server")["state"], "done")
-        self.assertTrue(fu.needs_signed_tag(self.device.env(signedTags=["datalake"]), {"name": "datalake"}))
-        self.assertFalse(fu.needs_signed_tag(self.device.env(signedTags=["datalake"]), {"name": "twin"}))
+        self.assertTrue(fu.needs_signed_tag(self.device.env(signedTags=["datalake"], requireSignedTags=False), {"name": "datalake"}))
+        self.assertFalse(fu.needs_signed_tag(self.device.env(signedTags=["datalake"], requireSignedTags=False), {"name": "twin"}))
         warnings: list[str] = []
         path = Path(self.tmp.name) / "list.json"
         path.write_text(json.dumps({"signedTags": ["ok", "Bad Name"]}), encoding="utf-8")
@@ -773,7 +790,7 @@ class FleetTests(unittest.TestCase):
         self.assertIn("os-tools", fu.DEFAULTS["signedTags"])
         self.assertTrue(fu.DEFAULTS["verifyInstallerCheckout"])
         self.device.verify_tag_ok = False
-        environment = self.planned()      # the defaults: no switch relaxed, the program itself is not in the signed list
+        environment = self.planned(requireSignedTags=False)      # signed tags only for the list: the program itself is not in it
         self.assertFalse(fu.needs_signed_tag(environment, {"name": "datalake"}))
         self.assertEqual(self.go(environment), fu.EXIT_FAILED)
         row = self.row(environment, "datalake")
