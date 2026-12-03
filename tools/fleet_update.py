@@ -30,7 +30,7 @@ A checkout whose only changes are `package-lock.json` files (`npm` rewrites them
 (the default) they are put aside with `git stash` before the checkout, never thrown away; any other change still leaves the program alone. A program whose release says in
 `rust-version` of its `Cargo.toml` that it needs a newer compiler than the `rustc` of the device is left alone too (`needs_newer_rustc`), before anything is fetched or copied.
 
-Settings, all optional, in `<state folder>/fleet-update.json` or `--config`: `stashLockFiles`, `signedTags` (the names of the programs whose release tag must verify with `git verify-tag`: the server and the critical services; the rest are trusted by "the tag is the commit GitHub gives" over TLS), `requireSignedTags` (false; true asks it of every program), `minFreeMb` (800), `minFreeMbServer` (2500), `workspace` (~/hydra-umc),
+Settings, all optional, in `<state folder>/fleet-update.json` or `--config`: `includeInactive` (false: a program whose unit is stopped is left alone; true makes a look list it as one to update, its files are updated and the unit is not started; same as `--include-inactive` and the only way a request from the server can ask for it), `stashLockFiles`, `signedTags` (the names of the programs whose release tag must verify with `git verify-tag`: the server and the critical services; the rest are trusted by "the tag is the commit GitHub gives" over TLS), `requireSignedTags` (false; true asks it of every program), `minFreeMb` (800), `minFreeMbServer` (2500), `workspace` (~/hydra-umc),
 `root` (/opt/hydra-umc), `backups` (/opt/hydra-umc-backups), `owner` (JuanenRac), `allowedSigners` (/etc/hydra-umc/allowed_signers: the public keys that `git verify-tag` trusts;
 when the file exists it is passed to git for the check, so the result does not depend on the git configuration of the account that runs the tool). Standard library only.
 
@@ -71,7 +71,7 @@ EXIT_FAILED = 2
 EXIT_BLOCKED = 3
 DEFAULTS: dict[str, Any] = {
     "signedTags": ["os-tools", "os-agent", "server", "studio", "orchestrator", "safety-zones", "job-dispatcher"], "requireSignedTags": False, "verifyInstallerCheckout": True, "stashLockFiles": True, "minFreeMb": 800, "minFreeMbServer": 2500, "cleanRestore": True, "workspace": "~/hydra-umc", "root": "/opt/hydra-umc",
-    "backups": "/opt/hydra-umc-backups", "owner": OWNER, "usePackages": False,
+    "backups": "/opt/hydra-umc-backups", "owner": OWNER, "usePackages": False, "includeInactive": False,
     # on by default (what this tool always did); off leaves alone every program that would be built on the device, for a device that gets signed packages from the root helper
     "buildOnDevice": True, "allowedSigners": "/etc/hydra-umc/allowed_signers", "components": "/opt/hydra-umc/.components", "python": "python3",
     # off by default: the installers from a copy only root writes (tools/stage_installers.py), and a working copy of the plan in a folder the server cannot reach
@@ -1085,7 +1085,7 @@ def main(argv: list[str] | None = None, env: Env | None = None) -> int:
     if env is None:
         env = Env(args.state, load_config(args.config or args.state.with_name("fleet-update.json")))
     if args.command == "plan":
-        env.state = make_plan(env, args.include_inactive, names)
+        env.state = make_plan(env, args.include_inactive or env.config.get("includeInactive") is True, names)
         env.save()
         print(json.dumps({"state": env.state["state"], "services": [(r["name"], r["installed"], r["latest"], r["action"], r["reason"]) for r in env.state["services"]]}))
         print("FLEET=PLANNED")
