@@ -95,6 +95,8 @@ class Device:
         self.fail_untar = False
         self.install_noop: set[str] = set()
         self.offline = False
+        self.git_refs: dict[str, Any] = {}
+        self.git_tags: dict[str, Any] = {}
         self.dirty: set[str] = set()
         self.status: dict[str, str] = {}
         self.rustc = ""
@@ -223,6 +225,10 @@ class Device:
             return {"content": base64.b64encode(self.cargo[repo].encode()).decode()}
         if "/releases/latest" in url:
             return {"tag_name": self.releases[repo], "assets": []}
+        if "/git/ref/tags/" in url and repo in self.git_refs:
+            return self.git_refs[repo]
+        if "/git/tags/" in url and repo in self.git_tags:
+            return self.git_tags[repo]
         return {"sha": SHA.get(url.rsplit("/", 1)[1], "e" * 40)}
 
     def wire(self, name: str) -> None:
@@ -315,8 +321,9 @@ class FleetTests(unittest.TestCase):
     def test_the_plan_sets_the_installed_against_the_newest_and_writes_nothing_else(self) -> None:
         environment = self.planned()
         actions = {r["name"]: (r["installed"], r["latest"], r["action"], r["reason"]) for r in environment.state["services"]}
-        self.assertEqual(actions["datalake"], ("0.1.0", "v0.2.0", "update", ""))
-        self.assertEqual(actions["semantic-planner"], ("0.1.0", "v0.2.0", "update", ""))
+        # this device has no trusted signing keys installed: the plan warns, and the program stays one to update
+        self.assertEqual(actions["datalake"], ("0.1.0", "v0.2.0", "update", "no_trusted_keys"))
+        self.assertEqual(actions["semantic-planner"], ("0.1.0", "v0.2.0", "update", "no_trusted_keys"))
         self.assertEqual(actions["server"][2], "current")
         self.assertEqual(actions["os-tools"][2], "current")
         self.assertEqual([r["name"] for r in environment.state["services"]], ["os-tools", "sdk", "datalake", "semantic-planner", "server", "studio"])
@@ -494,6 +501,36 @@ class FleetTests(unittest.TestCase):
         environment = self.planned(verifyInstallerCheckout=False)
         self.go(environment, {"datalake"})
         self.assertEqual(self.row(environment, "datalake")["state"], "done")
+
+    def keys_file(self) -> str:
+        path = Path(self.tmp.name) / "allowed_signers"
+        path.write_text("ops ssh-ed25519 AAAA" + chr(10), encoding="utf-8")
+        return str(path)
+
+    def test_the_plan_warns_of_a_tag_that_is_not_expected_to_verify_and_the_program_stays_one_to_update(self) -> None:
+        keys = self.keys_file()
+        sha = "a" * 40
+        self.device.git_refs["HYDRA-UMC-DATALAKE"] = {"object": {"type": "commit", "sha": sha}}
+        self.device.git_refs["HYDRA-UMC-SEMANTIC-PLANNER"] = {"object": {"type": "tag", "sha": sha}}
+        self.device.git_tags["HYDRA-UMC-SEMANTIC-PLANNER"] = {"verification": {"verified": False, "signature": None}}
+        environment = self.planned(allowedSigners=keys)
+        for name, reason in (("datalake", "tag_not_annotated"), ("semantic-planner", "tag_not_signed")):
+            row = self.row(environment, name)
+            self.assertEqual((row["action"], row["reason"]), ("update", reason), name)
+        # a signed annotated tag, an answer that says nothing about the tag and a device that is offline give no warning
+        self.device.git_refs["HYDRA-UMC-DATALAKE"] = {"object": {"type": "tag", "sha": sha}}
+        self.device.git_tags["HYDRA-UMC-DATALAKE"] = {"verification": {"verified": False, "signature": "-----BEGIN SSH SIGNATURE-----"}}
+        del self.device.git_refs["HYDRA-UMC-SEMANTIC-PLANNER"]
+        environment = self.planned(allowedSigners=keys)
+        self.assertEqual((self.row(environment, "datalake")["reason"], self.row(environment, "semantic-planner")["reason"]), ("", ""))
+        # and the run is not decided by the warning: the tag is checked for real when the program is fetched
+        self.assertEqual(self.go(environment, {"datalake"}), 0)
+
+    def test_the_plan_does_not_warn_when_a_signed_tag_is_not_asked(self) -> None:
+        self.device.git_refs["HYDRA-UMC-DATALAKE"] = {"object": {"type": "commit", "sha": "a" * 40}}
+        environment = self.planned(allowedSigners=self.keys_file(), requireSignedTags=False)
+        self.assertEqual(self.row(environment, "datalake")["reason"], "")
+        self.assertEqual(self.row(environment, "datalake")["action"], "update")
 
     def test_too_little_disk_blocks_the_run_before_any_change(self) -> None:
         self.device.free = 300
