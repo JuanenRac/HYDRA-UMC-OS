@@ -363,7 +363,8 @@ _FORM_PAGE = """<!doctype html>
 <p>{message}</p>
 <form method="POST" action="/wifi">
 <label>Network name (SSID)<br><input name="ssid" required style="width:100%"></label><br><br>
-<label>Password<br><input name="password" type="password" style="width:100%"></label><br><br>
+<label>Password<br><input id="pw" name="password" type="password" style="width:100%"></label>
+<label><input type="checkbox" onclick="document.getElementById('pw').type=this.checked?'text':'password'"> Show the password</label><br><br>
 {code_field}<button type="submit">Connect</button>
 </form>
 </body></html>
