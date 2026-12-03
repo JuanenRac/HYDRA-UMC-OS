@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- **A look at the device can list the programs that are stopped, when root says so (off by default):** `includeInactive` in the settings of the fleet update (`--config`, the file that belongs to root) does for a request of the server what `--include-inactive` does on the command line: a program whose unit is stopped is listed as one to update, its files are updated and its unit is not started. A value that is not true or false is said and the default (off) is used. Test added.
+
 ## [0.6.6] - Signed packages for the Wi-Fi setup, kiosk, splash, base and industrial stack
 
 - **The Wi-Fi setup, the kiosk, the boot splash, the base and the industrial stack can travel as signed packages:** `package_component.py` knows the five layouts, the workflow `Component package` builds them (it draws the splash image and builds the four images of the stack on an arm64 runner), and `hydra-install.json` gains three closed fields: `noRestart` (the Wi-Fi unit is replaced and never restarted), `systemFiles` (three files of the boot theme) and `hooks` (set the theme, load the images). The hooks run only with `allowSystemHooks` in `helper.json` (false by default); a package that asks for one while it is off is refused before anything is touched. The `hydra-umc-os` command of a base package points at `/opt/hydra-umc/base`, not at a checkout. Tests added; not run on a CM5.

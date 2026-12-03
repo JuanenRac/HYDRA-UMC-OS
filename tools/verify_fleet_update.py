@@ -1080,6 +1080,20 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(json.loads(environment.state_path.read_text(encoding="utf-8"))["state"], "planned")
         self.assertFalse([c for c in self.device.calls if c[0] in ("tar", "bash")])
 
+    def test_a_request_to_look_lists_a_stopped_program_only_when_the_settings_of_root_say_so(self) -> None:
+        self.assertFalse(fu.DEFAULTS["includeInactive"], "off by default: a stopped program is left alone")
+        self.device.active["hydra-umc-datalake.service"] = "inactive"
+        for config, action in (({}, "skip"), ({"includeInactive": True}, "update")):
+            environment = self.device.env(**config)
+            code, answer = self.ask(environment, {"v": 1, "id": "ab12", "command": "plan", "names": []})
+            self.assertEqual((code, answer), (0, {"id": "ab12", "command": "plan", "exit": 0}))
+            self.assertEqual(self.row(environment, "datalake")["action"], action)
+        path = self.device.workspace.parent / "fleet-update-inactive.json"
+        path.write_text(json.dumps({"includeInactive": "yes"}), encoding="utf-8")
+        warnings: list[str] = []
+        self.assertFalse(fu.load_config(path, warnings.append)["includeInactive"])
+        self.assertTrue(warnings, "a value that is not true or false is said and the default is used")
+
     def test_a_request_to_run_applies_only_the_programs_it_names_and_resume_takes_up_one(self) -> None:
         environment = self.planned()
         code, answer = self.ask(environment, {"v": 1, "id": "r1", "command": "run", "names": ["datalake"]})
