@@ -384,8 +384,12 @@ _os_env["HYDRA_UMC_JOIN_DELAY_S"] = "7"
 check("a numeric join delay is honoured", wp._join_delay_from_environment(), 7.0)
 _os_env.pop("HYDRA_UMC_JOIN_DELAY_S")
 
+# the password of the network can be seen while it is typed (an eye in the form of the set-up page), and starts hidden
+check("the set-up form hides the password at first", 'id="pw" name="password" type="password"' in wp._FORM_PAGE, True)
+check("the set-up form has the control that shows it", "Show the password" in wp._FORM_PAGE and "type=this.checked?'text':'password'" in wp._FORM_PAGE, True)
+
 print()
 if failures:
     print(f"WIFI_PROVISION_VERIFY=FAIL {failures} mismatches")
     sys.exit(1)
-print("WIFI_PROVISION_VERIFY=PASS checks=49")
+print("WIFI_PROVISION_VERIFY=PASS checks=51")
