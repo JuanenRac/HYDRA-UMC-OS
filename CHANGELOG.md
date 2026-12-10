@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **The device can be updated without GitHub, from one signed file uploaded in Studio:** `tools/update_bundle.py make` packs the signed packages of the programs, the version train and what changes into `hydra-bundle-<name>.tar`, signed with the key of the releases; `verify` checks one. The root helper takes the uploaded file, checks its signature before reading anything else of it, then every size, hash and package signature (`bundle-plan`), shows each program from which version to which, and installs only on a second request with the identifier of that look and the one-time code (`bundle-install`). An older version needs the going back confirmed. When a program fails, or when any service that was healthy is not afterwards, every program of the file goes back to what was there; a run that was cut is undone on the next request. Off until `/etc/hydra-umc/helper.json` says `"allowBundle": true` (`bundleMaxMb` 512, `bundleSettleS` 15). Tested on the host only (`tools/verify_update_bundle.py`); it has not run on a CM5. The update from GitHub stays as it was.
+
 - **The README and the project manifest carry the bench record of the maintainer**, next to the statement that the custom board has not been populated.
 
 - **A new two-slot system is confirmed only when every installed service is healthy:** `provisioning/ab_health.py` and the units `hydra-umc-ab-health.service` and `.timer` ask each enabled `hydra-umc-*` unit and its health route; one that is not well keeps the trial open until it fails at the time limit. The units are not installed by any installer (`docs/UPDATE_MODEL.md` says how), and it has not run on a board.

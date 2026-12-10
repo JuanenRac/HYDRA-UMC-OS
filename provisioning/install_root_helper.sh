@@ -63,3 +63,4 @@ if $TRIGGER; then
 fi
 echo "Installed. Still off: set \"enabled\": true in /etc/hydra-umc/helper.json, run /opt/hydra-umc/helper/tools/root_helper.py totp-enroll as root,"
 echo "and set \"fleetUpdate\": { \"helper\": true } in the server configuration. Start the trigger: systemctl enable --now hydra-umc-helper.path"
+echo "To also update from a signed file uploaded in Studio (no GitHub): add \"allowBundle\": true to helper.json and \"bundleUpload\": { \"enabled\": true } to the server configuration."

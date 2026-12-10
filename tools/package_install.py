@@ -376,7 +376,8 @@ def record_path(component: Any, release: str) -> Path:
     return component.base / "units" / f"{release}.json"
 
 
-def install(package: Path, device: Device, *, allow_first_install: bool = False) -> dict[str, Any]:
+def install(package: Path, device: Device, *, allow_first_install: bool = False, allow_downgrade: bool = False) -> dict[str, Any]:
+    """`allow_downgrade` lets an OLDER version in (only a bundle whose going back was confirmed asks for it); the same version is never installed again."""
     try:
         name, version, _digest, data = pc.verify_package_bytes(package, device.trusted_key)
     except pc.PackageRefused as error:
@@ -387,7 +388,8 @@ def install(package: Path, device: Device, *, allow_first_install: bool = False)
     if first and (spec is None or not allow_first_install):
         raise InstallError("first_install_off" if spec else "not_installed", f"{name} is not installed on this device")
     installed = links.program_version(device.root / name) if not first else "0.0.0"
-    if not first and dr.version_key(version) <= dr.version_key(installed):
+    older = not first and dr.version_key(version) < dr.version_key(installed)
+    if not first and (dr.version_key(version) == dr.version_key(installed) or older and not allow_downgrade):
         raise InstallError("not_newer", f"{version} is not newer than the {installed} installed")
     if spec:
         check_requirements(device, spec, first)
@@ -397,7 +399,7 @@ def install(package: Path, device: Device, *, allow_first_install: bool = False)
     mode = prepare_layout(device, name, spec, bool(spec and spec.get("mainUnit") in running))
     settings = {**dr.DEFAULTS, "stateDirs": list((spec or {}).get("stateDirs", []))}
     try:
-        state = dr.install(package, device.components, trusted_key=device.trusted_key, settings=settings)
+        state = dr.install(package, device.components, trusted_key=device.trusted_key, allow_downgrade=allow_downgrade, settings=settings)
     except dr.DeployError as error:
         raise InstallError("deploy_failed", str(error)) from error
     release = state["current"]["release"]

@@ -17,13 +17,17 @@ exactly what it showed. `run`, `resume` and `rollback` must name that identifier
 and, with `requireTotp` (on), bring a current six-digit code of `/etc/hydra-umc/helper.totp`; a code works once and wrong codes lock the door for longer each time.
 So a server that has been taken over can ask to look, and nothing else.
 
-What it applies: only `hydra-<component>-<version>.tgz` with its `.sha256` and `.sig` from the newest release of the repository of the program, fetched from
+Without GitHub (`"allowBundle": true`, off): the server leaves an uploaded bundle (tools/update_bundle.py) and asks `bundle-plan`, then `bundle-install` with the
+identifier and the code. Only a bundle signed with the key of the releases is opened; an older version needs the going back confirmed; when any service that was
+healthy is not afterwards, every program of the bundle goes back (tools/bundle_helper.py).
+
+What it applies from GitHub: only `hydra-<component>-<version>.tgz` with its `.sha256` and `.sig` from the newest release of the repository of the program, fetched from
 github.com, verified with the key it was installed with, never an older version. `package_install.py` does the installation and goes back by itself. The programs
 that are stopped are updated and left stopped. The programs are taken one at a time, the server last; the first failure stops the run. The machine is never
 restarted.
 
 Settings of helper.json (all optional): enabled (false), requireTotp (true), allowFirstInstall (false: only programs already installed), allowSystemHooks (false: a package that
-asks for an action on the system, the boot splash theme or the loading of Docker images, is refused), owner (JuanenRac), planValidMinutes (15), healthTimeoutS (40), minFreeMb (800). The progress is written in the format `hydra-fleet-update/1` that the server and Studio already read.
+asks for an action on the system, the boot splash theme or the loading of Docker images, is refused), owner (JuanenRac), planValidMinutes (15), healthTimeoutS (40), minFreeMb (800), allowBundle (false), bundleMaxMb (512), bundleSettleS (15: how long after the last program everything must still be healthy). The progress is written in the format `hydra-fleet-update/1` that the server and Studio already read.
 Standard library only.
 """
 from __future__ import annotations
@@ -60,13 +64,13 @@ SCHEMA = "hydra-fleet-update/1"
 MAX_PACKAGE_BYTES = 300 * 1024 * 1024
 REQUEST_MAX_BYTES = 4096
 NAME = re.compile(r"[a-z][a-z0-9-]{0,40}")
-COMMANDS = ("plan", "run", "resume", "rollback")
+COMMANDS = ("plan", "run", "resume", "rollback", "bundle-plan", "bundle-install")
 # the order of a run: what others use first, the helper itself and then the server last
 ORDER = ["os-agent", "datalake", "twin", "swarm-sync", "telemetry-collector", "anomaly-detector", "detection-hef", "vision-node", "vision-streamer", "visual-servoing-api",
          "vla-engine", "semantic-planner", "safety-zones", "cognitive-node", "docs-qa", "hil-bridge", "production-reports", "node-healing", "local-technician",
          "job-dispatcher", "orchestrator", "voice-ui", "dashboard-ai", "studio", "base", "wifi-provision", "kiosk", "splash", "industrial-stack", "helper", "server"]
 DEFAULTS: dict[str, Any] = {"enabled": False, "requireTotp": True, "allowFirstInstall": False, "allowSystemHooks": False, "owner": "JuanenRac", "planValidMinutes": 15, "healthTimeoutS": 40,
-                            "minFreeMb": 800}
+                            "minFreeMb": 800, "allowBundle": False, "bundleMaxMb": 512, "bundleSettleS": 15}
 SECRET_TEXT = re.compile(r"(?i)((?:secret|token|passw(?:or)?d|passphrase|jwt|api[_-]?key)\w*\s*[=:]\s*)\S+")
 
 
@@ -180,7 +184,8 @@ def parse_request(raw: bytes) -> tuple[dict[str, Any] | None, str]:
     plan_id, code = body.get("planId", ""), body.get("code", "")
     return {"id": ident, "command": command, "names": list(dict.fromkeys(names)),
             "planId": plan_id if isinstance(plan_id, str) and re.fullmatch(r"[0-9a-f]{32}", plan_id) else "",
-            "code": code if isinstance(code, str) and re.fullmatch(r"[0-9]{6}", code) else ""}, ""
+            "code": code if isinstance(code, str) and re.fullmatch(r"[0-9]{6}", code) else "",
+            "downgrade": body.get("downgrade") is True}, ""
 
 
 # ---- the one-time code -----------------------------------------------------------------------------------------------------------------------------------
@@ -218,10 +223,11 @@ class Door:
         self.private.mkdir(parents=True, exist_ok=True, mode=0o700)
         pi.write_file(self.private / name, json.dumps(value).encode("utf-8"), 0o600)
 
-    def keep_plan(self, rows: list[dict[str, Any]]) -> str:
+    def keep_plan(self, rows: list[dict[str, Any]], extra: dict[str, Any] | None = None) -> str:
+        """`extra` marks the look at an uploaded bundle: its identifier is good for installing that bundle and nothing else."""
         plan_id = secrets.token_hex(16)
         self._write("plan.json", {"id": plan_id, "at": self.now(), "updates": {r["name"]: [r["installed"], r["latest"]] for r in rows if r["action"] == "update"},
-                                  "previous": {r["name"]: [r["installed"], r["previous"]] for r in rows if r.get("previous")}})
+                                  "previous": {r["name"]: [r["installed"], r["previous"]] for r in rows if r.get("previous")}, **(extra or {})})
         return plan_id
 
     def check_code(self, code: str) -> str:
@@ -303,6 +309,16 @@ def package_files(component: str, version: str) -> list[str]:
 
 
 # ---- the helper ------------------------------------------------------------------------------------------------------------------------------------------
+def _beside(name: str) -> Any:
+    """A tool next to this one, loaded when it is first needed."""
+    return pi._load(name)
+
+
+def bundles() -> Any:
+    """tools/update_bundle.py: the signed file that is uploaded instead of fetched."""
+    return _beside("update_bundle")
+
+
 class Helper:
     def __init__(self, state: Path, device: Any, settings: dict[str, Any], door: Door, downloads: Path, *, http: Callable[[str], Any] = http_json,
                  fetch: Callable[[str, Path], None] = download, now: Callable[[], float] = time.time, free_mb: Callable[[], int] | None = None) -> None:
@@ -313,6 +329,10 @@ class Helper:
         state.parent.mkdir(parents=True, exist_ok=True)
         self.shared = SharedFolder(state.parent)
         self.report: dict[str, Any] = {}
+        self.module = sys.modules[type(self).__module__]
+
+    def trusted_key(self) -> str:
+        return self.device.trusted_key or pc.trusted_key()
 
     def save(self) -> None:
         self.report["updatedAt"] = iso(self.now())
@@ -396,6 +416,9 @@ class Helper:
         plan, why = self.door.open(plan_id, code, self.settings)
         if why:
             return self.refuse(why)
+        if plan.get("bundle") and command != "rollback":
+            # the identifier of an uploaded bundle never starts a download from GitHub
+            return self.refuse("plan_changed")
         seen = plan["previous"] if command == "rollback" else plan["updates"]
         wanted = names or list(seen)
         if not wanted or any(n not in seen for n in wanted):
@@ -488,8 +511,15 @@ class Helper:
             if body:
                 self.answer(body["id"], "", 64)
             return 64
+        bundle = _beside("bundle_helper")
+        # a run of a bundle that was cut leaves a note: it is undone before anything else is done
+        bundle.recover(self)
         if body["command"] == "plan":
             code = self.plan()
+        elif body["command"] == "bundle-plan":
+            code = bundle.plan(self)
+        elif body["command"] == "bundle-install":
+            code = bundle.install(self, body["planId"], body["code"], body["downgrade"])
         else:
             code = self.apply(body["command"], body["names"], body["planId"], body["code"])
         self.answer(body["id"], body["command"], code)
