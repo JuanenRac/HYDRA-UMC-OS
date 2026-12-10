@@ -1,0 +1,33 @@
+# =============================================================================
+# HYDRA-UMC-OS - Two-slot trial judge (confirms the new system only when every service is well)
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+#
+# Started by hydra-umc-ab-health.timer. It runs as root because it writes autoboot.txt of the boot partition, so it runs a copy of the
+# program that only root can write (docs/UPDATE_MODEL.md says how to put it in place). It does nothing without a state file, and the slot
+# manager refuses every change unless /etc/hydra-umc/ab-slots.env sets HYDRA_UMC_AB_SLOTS=1.
+
+[Unit]
+Description=HYDRA-UMC two-slot trial: confirm the new system only when every service is healthy
+Documentation=https://github.com/JuanenRac/HYDRA-UMC-OS
+ConditionPathExists=/var/lib/hydra-umc/ab-slots.json
+After=multi-user.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0022
+EnvironmentFile=-/etc/hydra-umc/ab-slots.env
+ExecStart=/usr/bin/python3 -I /opt/hydra-umc/ab-health/ab_health.py evaluate
+TimeoutStartSec=120
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectClock=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictSUIDSGID=true

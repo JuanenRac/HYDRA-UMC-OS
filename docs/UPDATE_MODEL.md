@@ -64,8 +64,23 @@ records; a backend carries the decision out (`SimulatedBackend` for the checks, 
 text of `autoboot.txt`), and it never runs `dd` or `reboot` itself. Every command that changes something is
 refused unless `HYDRA_UMC_AB_SLOTS=1` is set (off by default), and a damaged state file is refused, not
 repaired. `tools/verify_ab_slots.py` proves it with both backends and a seeded random walk. The image
-builder does not yet produce two-slot images, no installer or unit calls it, and it has not run on a board:
+builder does not yet produce two-slot images, no installer calls it, and it has not run on a board:
 that needs a CM5 with a boot loader that supports `tryboot_a_b`.
+
+**Who says healthy.** `provisioning/ab_health.py`, run by `systemd/hydra-umc-ab-health.timer`, confirms the
+new slot only when EVERY installed service is well: each enabled `hydra-umc-*.service` unit (and none of them
+failed) is active and has stayed so for 30 s, or is a one-shot that ended with success, and the health route
+the registry gives it answers on the machine (success, 401 or 403). One service that is not well keeps the trial
+open until its time limit, which then fails it. A system with no service enabled is not well. `ab_health.py check`
+prints the report and changes nothing. To put it in place on a two-slot system:
+
+```bash
+sudo install -d -m 0755 /opt/hydra-umc/ab-health /var/lib/hydra-umc /etc/hydra-umc
+sudo install -m 0644 provisioning/ab_health.py provisioning/ab_slots.py provisioning/ports.yaml /opt/hydra-umc/ab-health/
+sudo install -m 0644 systemd/hydra-umc-ab-health.service systemd/hydra-umc-ab-health.timer /etc/systemd/system/
+echo 'HYDRA_UMC_AB_SLOTS=1' | sudo tee /etc/hydra-umc/ab-slots.env
+sudo systemctl daemon-reload && sudo systemctl enable --now hydra-umc-ab-health.timer
+```
 
 Firmware retains its own tested update and recovery process. Do not couple a
 Raspberry Pi OS upgrade to a firmware change without a maintenance plan.

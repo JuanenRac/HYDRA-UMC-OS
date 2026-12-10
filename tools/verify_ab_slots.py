@@ -24,11 +24,13 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "provisioning"))
 
+import ab_health
 import ab_slots
 from ab_slots import (
     AutobootBackend,
@@ -292,8 +294,70 @@ def main() -> int:
                         fail(f"walk {walk} step {step}: the active slot changed to something that was not on trial")
         check("40 seeded walks of 60 operations keep every invariant", True)
 
+    check_health_judge()
     print(f"AB_SLOTS_VERIFY=PASS all {CHECKS} checks")
     return 0
+
+
+def check_health_judge() -> None:
+    """provisioning/ab_health.py: the new slot is confirmed only when every installed service is well."""
+    units = {
+        "hydra-umc-server.service": ("simple", "active", "success"),
+        "hydra-umc-twin.service": ("simple", "active", "success"),
+        "hydra-umc-once.service": ("oneshot", "inactive", "success"),
+    }
+
+    def runner(arguments: list[str]) -> str:
+        if arguments[0] == "list-unit-files":
+            return "".join(f"{name} enabled enabled\n" for name in units) + "hydra-umc-ab-health.service enabled enabled\n"
+        if arguments[0] == "list-units":
+            return "".join(f"{name} loaded failed failed x\n" for name, facts in units.items() if facts[1] == "failed")
+        kind, state, result = units[arguments[1]]
+        return f"Type={kind}\nActiveState={state}\nResult={result}\nActiveEnterTimestampMonotonic=1000000\n"
+
+    routes = ab_health.health_routes(ROOT / "provisioning" / "ports.yaml")
+    check("the registry gives the health route of a unit", routes.get("hydra-umc-orchestrator.service") == "8114/health")
+    routes = {"hydra-umc-server.service": "1/health"}
+
+    def ask(status: int | None, uptime: float | None = 500.0) -> dict[str, str]:
+        return ab_health.check_services(routes, uptime, stable_seconds=30, runner=runner, probe=lambda _route: status)
+
+    check("every unit active and answering is healthy", ab_health.all_well(ask(200)))
+    check("a protected health route counts as answering", ab_health.all_well(ask(401)))
+    check("a health route that does not answer is not healthy", not ab_health.all_well(ask(None)))
+    check("a health route that answers 500 is not healthy", not ab_health.all_well(ask(500)))
+    check("a unit that has just started is not healthy yet", not ab_health.all_well(ask(200, uptime=5.0)))
+    units["hydra-umc-twin.service"] = ("simple", "failed", "exit-code")
+    check("one failed unit is enough to be unhealthy", not ab_health.all_well(ask(200)))
+    units["hydra-umc-twin.service"] = ("simple", "activating", "success")
+    check("a unit still starting is not healthy", not ab_health.all_well(ask(200)))
+    check("no installed service at all is not healthy", not ab_health.all_well({}))
+
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder)
+        ports = base / "ports.yaml"
+        ports.write_text("services:\n", encoding="utf-8")
+        image = base / "image.bin"
+        image.write_bytes(b"new system")
+        manager = SlotManager(base / "state.json", SimulatedBackend(base / "slots"), enabled=True)
+        now = time.time()
+        manager.stage(image, expected_sha256=hashlib.sha256(b"new system").hexdigest(), now=now)
+        manager.begin_trial(now=now, timeout_seconds=3600)
+        arguments = ["evaluate", "--backend", "sim", "--dir", str(base / "slots"), "--state", str(base / "state.json"), "--ports", str(ports), "--booted", "B", "--stable-seconds", "0"]
+        before = os.environ.get(ab_slots.ENABLE_ENVIRONMENT)
+        os.environ[ab_slots.ENABLE_ENVIRONMENT] = "1"
+        try:
+            check("an unhealthy system leaves the trial open", ab_health.main(arguments, runner=runner, probe=lambda _r: 200) == 0 and manager.status()["active"] == "A" and manager.status()["trial"] is not None)
+            units["hydra-umc-twin.service"] = ("simple", "active", "success")
+            check("once every service is well the new slot is confirmed", ab_health.main(arguments, runner=runner, probe=lambda _r: 200) == 0 and manager.status()["active"] == "B")
+        finally:
+            if before is None:
+                os.environ.pop(ab_slots.ENABLE_ENVIRONMENT, None)
+            else:
+                os.environ[ab_slots.ENABLE_ENVIRONMENT] = before
+        partition = base / "partition"
+        partition.write_bytes((3).to_bytes(4, "big"))
+        check("the slot that booted is read from the boot loader", ab_health.booted_slot(partition) == "B")
 
 
 if __name__ == "__main__":
