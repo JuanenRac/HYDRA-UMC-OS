@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **The SDK is pinned to its release 0.8.0.0:** every reference to HYDRA-UMC-SDK in this repository (dependency and workflows) names that tag.
+
 - **The orchestrator installer can set up the grip camera:** with `HYDRA_UMC_GRASP_ROBOTS` and `HYDRA_UMC_GRASP_HELD_LABEL` (or `provisioning/device_defaults.py grasp-camera`) it writes `grasp_verification.camera` to `/etc/hydra-umc/orchestrator.json` and names that file in `orchestrator.env`. A `grasp_verification` that is already there is not changed. Tested on the host only.
 
 - **A new installation sets up by itself the observer of the safety zones, the token of the spi_bridge and, with the root helper, the update panel:** `install_safety_zones.sh` writes `SAFETY_ZONES_STATEFUL=1` and a random observer token to the environment file of the unit (only on a first installation; `HYDRA_UMC_SAFETY_OBSERVER=on` does it on an existing one). `install_server.sh` makes the token of the spi_bridge on the machine and puts the same `HYDRA_UMC_SPI_BRIDGE_TOKEN` in `/etc/hydra-umc/spi-bridge.env` (root only) and `server.env`. `install_root_helper.sh` now switches the helper on with the one-time code required and uploaded files allowed (`--no-panel` leaves it off), switches on the three settings of the server once it has started, and makes the code secret only on a terminal. No setting that was already there is changed and no token is printed (`provisioning/device_defaults.py`, `tools/verify_device_defaults.py`). Tested on the host only; not run on a CM5.
