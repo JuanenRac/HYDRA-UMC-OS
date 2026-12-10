@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.8] - Update from a signed file, set up of the observer and the spi_bridge, installers
 
 - **The spi_bridge has an installer:** `provisioning/install_spi_bridge.sh` installs the bridge of HYDRA-UMC and its unit, which reads `/etc/hydra-umc/spi-bridge.env`, listens on loopback and passes the heartbeat of the safety zones to the controller board. It is left disabled until the GPIO line and the key of this machine are set. Not run on a CM5.
 - **The safety zones installer also installs the observer:** `hydra-umc-safety-observer.service` of HYDRA-UMC-SAFETY-ZONES is installed with the service, which starts it, and travels in its signed package. Without a tracker feed the cell stays INHIBITED.
