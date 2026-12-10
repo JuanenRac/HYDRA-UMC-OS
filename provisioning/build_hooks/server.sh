@@ -14,6 +14,8 @@ OS_ROOT="$(cd "$HERE/.." && pwd)"
 hydra_etc_dir   # deploy_lib.sh, sourced by the installer: one mode for the shared folder
 python3 "$OS_ROOT/provisioning/generate_secrets.py" /etc/hydra-umc/server.env --create-from "$OS_ROOT/provisioning/server.env.example" --apply --adopt "HYDRA_UMC_VOICE_UI_TOKEN=/etc/hydra-umc/voice-ui.env:HYDRA_UMC_VOICE_UI_TOKEN" --mirror "HYDRA_UMC_VOICE_UI_TOKEN=/etc/hydra-umc/voice-ui.env:HYDRA_UMC_VOICE_UI_TOKEN" --ensure HYDRA_UMC_VOICE_UI_RESULT_KEY --adopt "HYDRA_UMC_VOICE_UI_RESULT_KEY=/etc/hydra-umc/voice-ui.env:HYDRA_UMC_VOICE_UI_RESULT_KEY" --mirror "HYDRA_UMC_VOICE_UI_RESULT_KEY=/etc/hydra-umc/voice-ui.env:HYDRA_UMC_VOICE_UI_RESULT_KEY" --ensure HYDRA_UMC_VOICE_CONFIRM_REQUIRE_SIGNATURE=1
 python3 "$OS_ROOT/provisioning/generate_secrets.py" /etc/hydra-umc/server.env --check || { echo "Fix /etc/hydra-umc/server.env (no example value, secrets long enough) and rerun." >&2; exit 2; }
+# the token of the spi_bridge: made here once, in a file of its own, and the same line in server.env (never printed)
+python3 "$OS_ROOT/provisioning/device_defaults.py" spi-bridge --apply
 command -v node >/dev/null || { echo "HYDRA-UMC-SERVER requires Node.js 20 or later." >&2; exit 2; }
 command -v npm >/dev/null || { echo "HYDRA-UMC-SERVER requires npm from the same supported Node.js installation." >&2; exit 2; }
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"

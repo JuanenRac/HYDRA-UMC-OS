@@ -62,3 +62,15 @@ else
     exit 2
   fi
 fi
+
+# --- the observer: a new installation gets the stateful mode and a token of its own for who observes ------------------------------------------------
+#
+# Only a first installation (the program has no manifest in its folder yet): turning the stateful mode on under an observer that already runs would refuse
+# its requests. HYDRA_UMC_SAFETY_OBSERVER=on does it on an installation that exists, =off never does it. A line that is already there is never changed.
+SZ_OBSERVER="${HYDRA_UMC_SAFETY_OBSERVER:-auto}"
+if [[ "$SZ_OBSERVER" == "on" || ( "$SZ_OBSERVER" == "auto" && ! -f "${TARGET:-/opt/hydra-umc/safety-zones}/hydra-umc.project.json" ) ]]; then
+  "$SZ_PYTHON" "$(dirname "${BASH_SOURCE[0]}")/../device_defaults.py" safety-zones --apply \
+    --safety-env "$SZ_CONFIG_DIR/safety-zones.env" --safety-legacy-env "$(dirname "$SZ_LEGACY_FILE")/safety-zones.env"
+else
+  echo "Safety zones: the observer settings were left as they are (HYDRA_UMC_SAFETY_OBSERVER=on turns the stateful mode and the observer token on)."
+fi

@@ -213,6 +213,40 @@ order, on the CM5:
 `curl --fail http://127.0.0.1:3000/models/machine-cnc/juanencnc/base.stl -o /dev/null`
 answers 200.
 
+## 5c. What the installers set up by themselves
+
+`provisioning/device_defaults.py` does it, a line that is already there is never changed, and no secret is ever printed.
+
+| installer | what a new installation gets |
+|---|---|
+| `install_safety_zones.sh` | `SAFETY_ZONES_STATEFUL=1` and a random `SAFETY_ZONES_OBSERVER_TOKEN` (the same two settings as `serve --stateful --observer-token`) in `/etc/hydra-umc-safety-zones/safety-zones.env`, which the unit reads. The observer sends `POST /heartbeat` with that token. On an installation that already exists nothing changes unless the installer runs with `HYDRA_UMC_SAFETY_OBSERVER=on` (`=off` never does it). |
+| `install_server.sh` | `HYDRA_UMC_SPI_BRIDGE_TOKEN`, made on the machine, in `/etc/hydra-umc/spi-bridge.env` (root only) and the same line in `/etc/hydra-umc/server.env`. The unit that runs the spi_bridge reads it with `EnvironmentFile=/etc/hydra-umc/spi-bridge.env`. |
+
+The camera that tells the orchestrator whether a part is held cannot be guessed. Give it to the installer, or run the command afterwards:
+
+```bash
+sudo HYDRA_UMC_GRASP_ROBOTS="arm-1=http://127.0.0.1:8094" HYDRA_UMC_GRASP_HELD_LABEL=part_held HYDRA_UMC_GRASP_EMPTY_LABEL=gripper_empty \
+  bash provisioning/install_orchestrator.sh --apply
+sudo python3 provisioning/device_defaults.py grasp-camera --robot arm-1=http://127.0.0.1:8094 --held-label part_held --empty-label gripper_empty --apply
+```
+
+Until a source of readings is set up no mission can be completed. The vision node must have `loopback.detectionsRoute.enabled`. No real camera or model
+has been used with it.
+
+## 5d. The panel "update from a file" (root helper)
+
+Once the server has started at least once, with the three files of the helper from the release of this repository:
+
+```bash
+sudo bash provisioning/install_root_helper.sh hydra-helper-<version>.tgz            # looks only
+sudo bash provisioning/install_root_helper.sh hydra-helper-<version>.tgz --apply    # installs
+```
+
+It writes `/etc/hydra-umc/helper.json` with `"enabled": true`, `"requireTotp": true` and `"allowBundle": true`, switches on `maintenance.enabled`,
+`fleetUpdate.helper` and `bundleUpload.enabled` in the server configuration, starts `hydra-umc-helper.path` and, on a terminal, makes the one-time code
+secret and shows it once: add it to an authenticator app. Nothing is installed from Studio without that code. `--no-panel` leaves the helper off.
+It has been checked on a development computer only; it has not run on a CM5.
+
 ## 6. Apply visual branding only after recovery is proven
 
 The canonical asset is `HYDRA_UMC_SPLASHSCREEN.svg`. The boot implementation
