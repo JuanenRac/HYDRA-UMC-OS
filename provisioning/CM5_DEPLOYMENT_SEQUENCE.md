@@ -219,8 +219,9 @@ answers 200.
 
 | installer | what a new installation gets |
 |---|---|
-| `install_safety_zones.sh` | `SAFETY_ZONES_STATEFUL=1` and a random `SAFETY_ZONES_OBSERVER_TOKEN` (the same two settings as `serve --stateful --observer-token`) in `/etc/hydra-umc-safety-zones/safety-zones.env`, which the unit reads. The observer sends `POST /heartbeat` with that token. On an installation that already exists nothing changes unless the installer runs with `HYDRA_UMC_SAFETY_OBSERVER=on` (`=off` never does it). |
+| `install_safety_zones.sh` | `SAFETY_ZONES_STATEFUL=1` and a random `SAFETY_ZONES_OBSERVER_TOKEN` (the same two settings as `serve --stateful --observer-token`) in `/etc/hydra-umc-safety-zones/safety-zones.env`, which the unit reads. The observer (`hydra-umc-safety-observer.service`, installed next to the service) sends `POST /heartbeat` with that token; it needs `SAFETY_ZONES_OBSERVER_FEED=<file or http address of the cell tracker>` in the same file, and without it the cell stays INHIBITED. On an installation that already exists nothing changes unless the installer runs with `HYDRA_UMC_SAFETY_OBSERVER=on` (`=off` never does it). |
 | `install_server.sh` | `HYDRA_UMC_SPI_BRIDGE_TOKEN`, made on the machine, in `/etc/hydra-umc/spi-bridge.env` (root only) and the same line in `/etc/hydra-umc/server.env`. The unit that runs the spi_bridge reads it with `EnvironmentFile=/etc/hydra-umc/spi-bridge.env`. |
+| `install_spi_bridge.sh` | The spi_bridge of `HYDRA-UMC` (checked out next to this repository) in `/opt/hydra-umc/spi-bridge`, its unit `hydra-umc-spi-bridge.service`, the token above and the server's `HYDRA_UMC_SPI_BRIDGE_URL`. Needs `python3-spidev` and `python3-libgpiod`. It is not enabled: first add `HYDRA_UMC_SPI_GPIO_CHIP` and `HYDRA_UMC_SPI_GPIO_LINE` (the DATA_READY line) to `/etc/hydra-umc/spi-bridge.env`, put the key of the tool bootloaders in `/etc/hydra-umc/spi-bridge.hmac` (root, 0600), then `systemctl enable --now hydra-umc-spi-bridge`. |
 
 The camera that tells the orchestrator whether a part is held cannot be guessed. Give it to the installer, or run the command afterwards:
 

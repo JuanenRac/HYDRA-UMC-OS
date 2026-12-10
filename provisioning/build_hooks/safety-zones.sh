@@ -74,3 +74,18 @@ if [[ "$SZ_OBSERVER" == "on" || ( "$SZ_OBSERVER" == "auto" && ! -f "${TARGET:-/o
 else
   echo "Safety zones: the observer settings were left as they are (HYDRA_UMC_SAFETY_OBSERVER=on turns the stateful mode and the observer token on)."
 fi
+
+# --- the program that plays the observer: installed next to the service, which starts it ------------------------------------------------------------
+#
+# Called by the installer after the program is in place. A source from before the observer existed has no such unit and nothing is done.
+hook_after_install() {
+  local unit_dir="${HYDRA_UMC_UNIT_DIR:-/etc/systemd/system}" observer=hydra-umc-safety-observer.service
+  [[ -f "$SOURCE/systemd/$observer" ]] || { echo "Safety zones: this source has no observer unit: the cell stays INHIBITED until something sends its heartbeats." >&2; return 0; }
+  install -m 0644 "$SOURCE/systemd/$observer" "$unit_dir/$observer"
+  install -d -m 0755 "$unit_dir/hydra-umc-safety-zones.service.d"
+  printf '[Unit]\nWants=%s\n' "$observer" > "$unit_dir/hydra-umc-safety-zones.service.d/20-observer.conf"
+  chmod 0644 "$unit_dir/hydra-umc-safety-zones.service.d/20-observer.conf"
+  systemctl daemon-reload
+  systemctl try-restart "$observer"
+  echo "Safety zones: observer installed. It needs SAFETY_ZONES_OBSERVER_FEED=<file or http address of the tracker> in $SZ_CONFIG_DIR/safety-zones.env; without it the cell stays INHIBITED."
+}
