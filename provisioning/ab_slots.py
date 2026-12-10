@@ -8,8 +8,11 @@
 
 The image has two slots. One is `active` and boots by default. An update is written to the idle slot, the boot loader is told to try it
 ONCE (`tryboot`), and the new system has a time limit to say it is healthy. If it does, the idle slot becomes the active one; if it does not
-(it never reports, the deadline passes, or the board fell back to the old slot on its own), nothing is changed in the default boot entry and
-the failed slot is marked bad until a new image is written to it. The default boot entry is changed in exactly one place, `confirm`.
+(it never reports healthy before the deadline, or the board fell back to the old slot on its own), nothing is changed in the default boot
+entry and the failed slot is marked bad until a new image is written to it. The default boot entry is changed in exactly one place, `confirm`.
+
+The time limit of the new system is measured with the time since it booted when that is given (`uptime`, read from `/proc/uptime` by the
+command line): a board without a battery for its clock starts with the wrong date, and a time server can move it by years.
 
 Nothing here touches a disk. The slot manager only decides and records; a backend carries the decision out:
 
@@ -322,7 +325,15 @@ class SlotManager:
         self._save(state)
         return {"reboot": trial["slot"], "deadline": trial["deadline"]}
 
-    def confirm(self, *, now: float) -> dict[str, object]:
+    @staticmethod
+    def _late(trial: dict[str, object], now: float, uptime: float | None) -> bool:
+        """Whether the time limit has passed for the system that is running: by the time since it booted when that is known and the trial
+        reboot happened, else by the clock."""
+        if uptime is not None and trial.get("rebooted"):
+            return uptime > float(trial.get("timeout", DEFAULT_TRIAL_SECONDS))  # type: ignore[arg-type]
+        return now > float(trial["deadline"])  # type: ignore[arg-type]
+
+    def confirm(self, *, now: float, uptime: float | None = None) -> dict[str, object]:
         """The trial slot reported healthy in time: it becomes the default. The only place the default changes."""
         self._need_enabled()
         state = self.load()
@@ -330,7 +341,7 @@ class SlotManager:
         if trial is None:
             raise SlotError("no trial is running")
         assert isinstance(trial, dict)
-        if now > float(trial["deadline"]):
+        if self._late(trial, now, uptime):
             return self._fail(state, now, "the health report came after the time limit")
         slot = str(trial["slot"])
         self.backend.set_default(slot)
@@ -365,10 +376,10 @@ class SlotManager:
         self._save(state)
         return {"active": active, "failed": slot, "reason": reason}
 
-    def evaluate(self, *, now: float, booted: str, healthy: bool) -> dict[str, object]:
+    def evaluate(self, *, now: float, booted: str, healthy: bool, uptime: float | None = None) -> dict[str, object]:
         """Called by whatever runs at boot with the slot that actually started and whether it is healthy.
 
-        * the trial slot started and is healthy in time -> confirm; unhealthy or late -> fail it;
+        * the trial slot started and is healthy in time -> confirm; not healthy yet and in time -> nothing, it may still be starting; late -> fail it;
         * the OLD slot started after the reboot for the trial was marked -> the board fell back (power cut, reset, loader refused): the trial failed;
         * the OLD slot started before that reboot -> nothing happened yet;
         * the trial deadline passed with nothing reported -> fail it.
@@ -383,8 +394,10 @@ class SlotManager:
             return {"active": state["active"], "unchanged": True}
         assert isinstance(trial, dict)
         if booted == trial["slot"]:
-            if healthy and now <= float(trial["deadline"]):
-                return self.confirm(now=now)
+            if not self._late(trial, now, uptime):
+                if healthy:
+                    return self.confirm(now=now, uptime=uptime)
+                return {"active": state["active"], "unchanged": True, "waiting": trial["slot"]}
             return self._fail(state, now, "the new system did not report healthy in time" if not healthy else "the health report came after the time limit")
         if now > float(trial["deadline"]):
             return self._fail(state, now, "the time limit passed with the new slot not reporting")
@@ -404,6 +417,14 @@ def _build(args: argparse.Namespace) -> SlotManager:
 
         backend = AutobootBackend(Path(args.dir), writer)
     return SlotManager(state, backend)
+
+
+def _uptime(path: str = "/proc/uptime") -> float | None:
+    """Seconds since the system booted, or None where that cannot be read."""
+    try:
+        return float(Path(path).read_text(encoding="ascii").split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -431,6 +452,8 @@ def main(argv: list[str] | None = None) -> int:
     import time
 
     now = time.time() if args.now is None else args.now
+    # with a time given by hand (the checks) the clock is the only measure
+    uptime = _uptime() if args.now is None else None
     manager = _build(args)
     try:
         if args.command == "status":
@@ -444,11 +467,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "mark-reboot":
             result = manager.mark_reboot(now=now)
         elif args.command == "confirm":
-            result = manager.confirm(now=now)
+            result = manager.confirm(now=now, uptime=uptime)
         elif args.command == "rollback":
             result = manager.rollback(now=now, reason=args.reason)
         else:
-            result = manager.evaluate(now=now, booted=args.booted, healthy=args.healthy)
+            result = manager.evaluate(now=now, booted=args.booted, healthy=args.healthy, uptime=uptime)
     except SlotError as error:
         print(f"AB_SLOTS=REFUSED {error}", file=sys.stderr)
         return 1

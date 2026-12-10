@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- **A two-slot update no longer fails a new system that is still starting, or because of a wrong clock:** an "unhealthy" report marked the new slot bad at once, even seconds after the boot; it is now waited for until the time limit. The limit is measured with the time since the boot (`/proc/uptime`), so a board without a clock battery, or one whose time jumps when it reaches a time server, does not fail a healthy system. Checked in simulation; not run on a board.
+
 ## [0.6.7] - Warnings for unverifiable release tags, signed tags by default and stopped programs
 
 - **The look at the installed programs warns which release tags are not expected to verify:** for a program that is to be updated and needs a signed tag, `fleet_update.py plan` sets its `reason` to `no_trusted_keys` (the device has no trusted signing keys), `tag_not_annotated` (the release tag is a lightweight tag) or `tag_not_signed` (the annotated tag carries no signature), reading the tag of the release from GitHub and nothing else. The program stays `update` and the run still checks the tag with `git verify-tag` and stops it with `tag_unsigned`; an answer that says nothing about the tag, or no network, gives no warning. Two new cases and one changed case in `tools/verify_fleet_update.py` (77 in all).

@@ -104,7 +104,10 @@ def main() -> int:
         # --- unhealthy: rolled back, marked bad ----------------------------------------------
         manager.begin_trial(now=2001)
         manager.mark_reboot(now=2002)
-        failed = manager.evaluate(now=2050, booted=backend.booted(tried=True), healthy=False)
+        booted = backend.booted(tried=True)
+        early = manager.evaluate(now=2050, booted=booted, healthy=False)
+        check("a system that is not healthy yet, inside the limit, is waited for", early.get("waiting") == "A" and manager.status()["trial"] is not None and manager.status()["bad"] == [])
+        failed = manager.evaluate(now=2002 + 100_000, booted=booted, healthy=False)
         check("an unhealthy new system is rolled back and marked bad", failed["failed"] == "A" and failed["active"] == "B" and backend.default == "B" and manager.status()["bad"] == ["A"])
         refuses("a failed slot is not tried again without a new image", lambda: manager.begin_trial(now=2100))
 
@@ -115,6 +118,25 @@ def main() -> int:
         manager.mark_reboot(now=3002)
         late = manager.evaluate(now=3002 + 61, booted="A", healthy=True)
         check("a report after the time limit is a failure", late["failed"] == "A" and backend.default == "B")
+
+        # --- a clock that is wrong after the reboot ------------------------------------------
+        manager.stage(image2, expected_sha256=digest2, now=3500)
+        manager.begin_trial(now=3501, timeout_seconds=60)
+        manager.mark_reboot(now=3502)
+        slow = manager.evaluate(now=0, booted="A", healthy=False, uptime=30)
+        check("a clock that went back does not fail a system that has been up for less than the limit", slow.get("waiting") == "A")
+        jumped = manager.evaluate(now=9_999_999, booted="A", healthy=True, uptime=40)
+        check("a clock that jumped ahead does not fail a healthy system inside the limit", jumped["active"] == "A" and backend.default == "A")
+        manager.stage(image2, expected_sha256=digest2, now=3600)
+        manager.begin_trial(now=3601, timeout_seconds=60)
+        manager.mark_reboot(now=3602)
+        stuck = manager.evaluate(now=0, booted="B", healthy=True, uptime=61)
+        check("a system up for longer than the limit is late whatever the clock says", stuck["failed"] == "B" and backend.default == "A")
+        # back to B as the active slot for the checks that follow
+        manager.stage(image2, expected_sha256=digest2, now=3700)
+        manager.begin_trial(now=3701, timeout_seconds=60)
+        manager.mark_reboot(now=3702)
+        manager.evaluate(now=3710, booted="B", healthy=True)
 
         # --- the board fell back on its own ----------------------------------------------------
         manager.stage(image2, expected_sha256=digest2, now=4000)
