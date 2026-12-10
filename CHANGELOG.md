@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **The README and the project manifest carry the bench record of the maintainer**, next to the statement that the custom board has not been populated.
+
 - **A new two-slot system is confirmed only when every installed service is healthy:** `provisioning/ab_health.py` and the units `hydra-umc-ab-health.service` and `.timer` ask each enabled `hydra-umc-*` unit and its health route; one that is not well keeps the trial open until it fails at the time limit. The units are not installed by any installer (`docs/UPDATE_MODEL.md` says how), and it has not run on a board.
 
 - **A two-slot update no longer fails a new system that is still starting, or because of a wrong clock:** an "unhealthy" report marked the new slot bad at once, even seconds after the boot; it is now waited for until the time limit. The limit is measured with the time since the boot (`/proc/uptime`), so a board without a clock battery, or one whose time jumps when it reaches a time server, does not fail a healthy system. Checked in simulation; not run on a board.
