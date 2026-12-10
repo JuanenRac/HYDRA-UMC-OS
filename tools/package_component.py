@@ -102,7 +102,7 @@ LAYOUT: dict[str, Entry] = {
     "docs-qa": _python("docs-qa", None, ("README.md", "README.md"), ("CHANGELOG.md", "CHANGELOG.md")),
     "local-technician": _python("local-technician", (), ("contracts", "contracts")),
     "production-reports": _python("production-reports", None, _PYDEPS),
-    "safety-zones": _python("safety-zones"),
+    "safety-zones": _python("safety-zones", ("hydra-umc-safety-zones.service", "hydra-umc-safety-observer.service")),
     "semantic-planner": _python("semantic-planner", None, ("configs", "configs"), _PYDEPS),
     "vision-node": _python("vision-node", None, _WORKSPACE),
     "vision-streamer": _python("vision-streamer", ("hydra-umc-vision-streamer@.service",)),

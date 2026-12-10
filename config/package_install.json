@@ -6,7 +6,7 @@
     "helper": {"units": ["hydra-umc-helper.service", "hydra-umc-helper.path"], "mainUnit": "hydra-umc-helper.path"},
     "detection-hef": {"rootDirs": ["models"], "createIfMissing": [{"path": "/etc/hydra-umc-detection-hef/registry.json", "content": "[]\n", "mode": "0644"}]},
     "node-healing": {"createIfMissing": [{"path": "/etc/hydra-umc-node-healing/journal.env", "content": "HYDRA_UMC_NODE_HEALING_JOURNAL_ARGS=--journal /var/lib/hydra-umc-node-healing/journal.jsonl\n", "mode": "0644"}]},
-    "safety-zones": {"needsFiles": ["/etc/hydra-umc-safety-zones/zones.json"]},
+    "safety-zones": {"units": ["hydra-umc-safety-zones.service", "hydra-umc-safety-observer.service"], "mainUnit": "hydra-umc-safety-zones.service", "needsFiles": ["/etc/hydra-umc-safety-zones/zones.json"]},
     "server": {"needsFiles": ["/etc/hydra-umc/server.env"]},
     "voice-ui": {"mainUnit": "hydra-umc-voice-ui.service", "needsFiles": ["/etc/hydra-umc/voice-ui.env"]},
     "vla-engine": {"rootDirs": ["workspace"]},

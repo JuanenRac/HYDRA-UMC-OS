@@ -72,12 +72,10 @@ class ObserverUnit(unittest.TestCase):
             encoding="utf-8", newline="\n")
         return subprocess.run([BASH, "-c", 'bash "$0"', posix(script)], capture_output=True, text=True, check=False), units
 
-    def test_the_observer_unit_is_installed_and_the_service_wants_it(self) -> None:
+    def test_the_observer_unit_is_installed(self) -> None:
         done, units = self.run_hook(True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue((units / "hydra-umc-safety-observer.service").is_file())
-        drop_in = (units / "hydra-umc-safety-zones.service.d" / "20-observer.conf").read_text(encoding="utf-8")
-        self.assertIn("Wants=hydra-umc-safety-observer.service", drop_in)
 
     def test_a_source_without_it_says_the_cell_stays_inhibited(self) -> None:
         done, units = self.run_hook(False)

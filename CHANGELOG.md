@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - **The spi_bridge has an installer:** `provisioning/install_spi_bridge.sh` installs the bridge of HYDRA-UMC and its unit, which reads `/etc/hydra-umc/spi-bridge.env`, listens on loopback and passes the heartbeat of the safety zones to the controller board. It is left disabled until the GPIO line and the key of this machine are set. Not run on a CM5.
-- **The safety zones installer also installs the observer:** `hydra-umc-safety-observer.service` of HYDRA-UMC-SAFETY-ZONES is installed and started with the service. Without a tracker feed the cell stays INHIBITED.
+- **The safety zones installer also installs the observer:** `hydra-umc-safety-observer.service` of HYDRA-UMC-SAFETY-ZONES is installed with the service, which starts it, and travels in its signed package. Without a tracker feed the cell stays INHIBITED.
 - **The SDK is pinned to its release 0.8.0.0:** every reference to HYDRA-UMC-SDK in this repository (dependency and workflows) names that tag.
 
 - **The orchestrator installer can set up the grip camera:** with `HYDRA_UMC_GRASP_ROBOTS` and `HYDRA_UMC_GRASP_HELD_LABEL` (or `provisioning/device_defaults.py grasp-camera`) it writes `grasp_verification.camera` to `/etc/hydra-umc/orchestrator.json` and names that file in `orchestrator.env`. A `grasp_verification` that is already there is not changed. Tested on the host only.
