@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.0] - A warning in the journal does not undo an installation
+
+- **An update went back because of a warning:** a program that started well and wrote a warning naming a file that is not there yet (an optional key) was taken for a broken one. A journal line that the program itself calls a warning no longer counts; a missing module or an import error still does (`tools/package_install.py`, `tools/fleet_update.py`).
+
 ## [0.6.9] - An installed release can be started by its service
 
 - **A release installed from a signed package could not be started:** its folder kept the permissions of the temporary folder it was unpacked into, which only root can enter, so a service that runs as its own user failed to start and the installation went back. The folder of a release is now 0755 (`tools/deploy_release.py`), with a test of it.

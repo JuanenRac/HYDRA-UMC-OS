@@ -36,7 +36,7 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| Version | `0.6.9` |
+| Version | `0.7.0` |
 | Reifegrad | Funktionsfähig |
 | Tests | 168 (`python -m unittest discover -s agent/tests`) |
 | Technik | Raspberry Pi OS ARM64 / Debian/apt / systemd / udev / NetworkManager |

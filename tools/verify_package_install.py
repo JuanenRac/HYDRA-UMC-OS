@@ -170,6 +170,13 @@ class InstallTests(Base):
         self.assertEqual(caught.exception.code, "journal_errors")
         self.assertEqual(self.version("datalake"), "0.2.6")
 
+    def test_a_warning_about_a_file_that_is_not_there_yet_does_not_go_back(self) -> None:
+        self.old_install("datalake", "0.2.6")
+        self.system.active.add("hydra-umc-datalake.service")
+        self.system.journal = "python3[7]: [x] warning: cannot read the key file: [Errno 2] No such file or directory: '/etc/hydra-umc/x.key'\n"
+        pi.install(self.package("datalake", "0.2.7"), self.device)
+        self.assertEqual(self.version("datalake"), "0.2.7")
+
     def test_an_older_or_the_same_version_is_never_installed(self) -> None:
         self.old_install("datalake", "0.2.7")
         for version in ("0.2.7", "0.2.6"):

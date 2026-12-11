@@ -73,6 +73,8 @@ SOURCE_PATH = re.compile(r"^(?!\.{1,2}(/|$))[A-Za-z0-9._-]+(/(?!\.{1,2}(/|$))[A-
 HOOKS = ("plymouth-theme", "docker-load")
 PLYMOUTH_THEME = ["plymouth-set-default-theme", "-R", "hydra-umc-os"]
 JOURNAL_BAD = re.compile(r"ModuleNotFoundError|ImportError|No such file or directory|FileNotFoundError|cannot find module", re.I)
+# a line the program itself calls a warning is not a failure: it says what is not set up and goes on
+JOURNAL_WARNING = re.compile(r"\bwarn(?:ing)?\s*:", re.I)
 Sh = Callable[..., "tuple[int, str]"]
 
 
@@ -325,7 +327,7 @@ def check_running(device: Device, spec: dict[str, Any], running: list[str], sinc
         device.sleep(2)
     for unit in waiting:
         rc, journal = device.sh(["journalctl", "-u", unit, "-n", "40", "--no-pager", "--since", f"@{int(since)}"])
-        bad = [line for line in journal.splitlines() if JOURNAL_BAD.search(line)]
+        bad = [line for line in journal.splitlines() if JOURNAL_BAD.search(line) and not JOURNAL_WARNING.search(line)]
         if rc == 0 and bad:
             raise InstallError("journal_errors", bad[-1][-200:])
 

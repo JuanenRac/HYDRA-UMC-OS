@@ -90,6 +90,8 @@ SKIP_NAMES = {"kiosk", "wifi-provision", "splashscreen", "cm5_base", "gateway-in
 # the install scripts of the dependencies are added only when allowed (see server_build_command)
 SERVER_BUILD = [("npm ci", "npm ci --no-audit --no-fund"), ("npm run build", "npm run build"), ("frontend", "bash build-frontend.sh")]
 JOURNAL_BAD = re.compile(r"ModuleNotFoundError|ImportError|No such file or directory|FileNotFoundError|cannot find module", re.I)
+# a line the program itself calls a warning is not a failure: it says what is not set up and goes on
+JOURNAL_WARNING = re.compile(r"\bwarn(?:ing)?\s*:", re.I)
 STEPS = ["disk", "fetching", "backup", "building", "installing", "verifying"]
 Sh = Callable[..., "tuple[int, str]"]
 
@@ -737,7 +739,7 @@ def verify(env: Env, row: dict[str, Any], want: str) -> None:
     else:
         raise StepFailed("not_healthy", "the unit does not come back active and answering")
     rc, journal = env.sh(sudo(["journalctl", "-u", unit, "-n", "40", "--no-pager", "--since", "-2min"]), 60)
-    bad = [ln for ln in journal.splitlines() if JOURNAL_BAD.search(ln)]
+    bad = [ln for ln in journal.splitlines() if JOURNAL_BAD.search(ln) and not JOURNAL_WARNING.search(ln)]
     if bad:
         raise StepFailed("journal_errors", redact(bad[-1])[:200])
     if uses_sdk(env, name):
