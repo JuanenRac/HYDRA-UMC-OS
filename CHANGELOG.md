@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- **The update file can carry the Android apps of the phone and of the watch:** `tools/update_bundle.py make --app FILE.apk` puts a signed APK in the bundle (`tools/apk_info.py` reads which app and version it is and refuses anything else), and when the bundle is installed the root helper leaves it in `/var/lib/hydra-umc-apps` for the server to hand to the phones. They show as rows of their own in Studio, an app that is not newer is left alone, and a bundle may hold only apps. A device whose helper is older refuses a bundle with an app, so the helper is updated first. Checked on the host only.
+
 ## [0.7.0] - A warning in the journal does not undo an installation
 
 - **An update went back because of a warning:** a program that started well and wrote a warning naming a file that is not there yet (an optional key) was taken for a broken one. A journal line that the program itself calls a warning no longer counts; a missing module or an import error still does (`tools/package_install.py`, `tools/fleet_update.py`).

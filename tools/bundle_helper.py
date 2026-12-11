@@ -12,6 +12,9 @@
   confirmed. The programs are installed one at a time; when one fails, or when afterwards any service that was healthy before is not, EVERY program of the bundle goes
   back to what was there, and the report says so. A run that was cut (power, a killed process) is undone on the next request.
 
+A bundle may also carry the Android apps of the phone and of the watch. They are not programs of the device: when everything else went well they are left in
+/var/lib/hydra-umc-apps, where the server reads them to hand them to the phones. An app that is not newer than the one there is left alone.
+
 Off unless helper.json says `"allowBundle": true`. Standard library only.
 """
 from __future__ import annotations
@@ -28,6 +31,8 @@ from typing import Any
 UPLOAD_NAME = "upload.hydrabundle"
 # services that run once and end, and the helper itself: being inactive afterwards says nothing
 NOT_WATCHED = {"hydra-umc-helper.service"}
+# where the server reads the apps of a bundle (appUpdates.bundleDir of its configuration): written by root, readable by everyone
+APPS_DIR = "/var/lib/hydra-umc-apps"
 
 
 def paths(helper: Any) -> tuple[Path, Path, Path, Path]:
@@ -77,6 +82,52 @@ def take_upload(helper: Any, destination: Path, limit: int) -> str:
             pass
 
 
+def held_app(device: Any, app: str) -> tuple[str | None, int]:
+    """(version, versionCode) of the app left by an earlier bundle, or (None, 0)."""
+    folder = device.path(APPS_DIR)
+    try:
+        note = json.loads((folder / f"{app}.json").read_text(encoding="utf-8"))
+        if (folder / f"{app}.apk").is_file():
+            return str(note["version"]), int(note["versionCode"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None, 0
+
+
+def app_rows(helper: Any, manifest: dict[str, Any], first: int) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for item in sorted(manifest.get("apps", []), key=lambda a: a["app"]):
+        installed, code = held_app(helper.device, item["app"])
+        if item["versionCode"] > code:
+            action, reason = "update", ""
+        elif item["versionCode"] == code:
+            action, reason = "current", ""
+        else:
+            action, reason = "skip", "installed_newer"
+        rows.append({"name": f"app-{item['app']}", "kind": "app", "repo": item["repository"], "installed": installed, "latest": f"v{item['version']}", "previous": None,
+                     "mode": "package", "action": action, "reason": reason, "state": "waiting", "step": "", "detail": "", "error": "", "log": [], "order": first + len(rows),
+                     "downgrade": False, "changes": list(item.get("changes", []))})
+    return rows
+
+
+def publish_app(helper: Any, manifest: dict[str, Any], app: str) -> None:
+    """Leaves the APK of the bundle, and what it is, for the server; each file is written whole under another name and renamed."""
+    item = next(a for a in manifest["apps"] if a["app"] == app)
+    folder = helper.device.path(APPS_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chmod(folder, 0o755)
+    note = json.dumps({"version": item["version"], "versionCode": item["versionCode"], "bundle": manifest["name"]}).encode("utf-8")
+    for name, source in ((f"{app}.apk", manifest["appFiles"][app]), (f"{app}.json", None)):
+        temporary = folder / f"{name}.new"
+        temporary.unlink(missing_ok=True)
+        if source is None:
+            temporary.write_bytes(note)
+        else:
+            shutil.copyfile(source, temporary)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, folder / name)
+
+
 def rows_of(helper: Any, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     rh = helper.module
     order = rh.ORDER
@@ -99,7 +150,7 @@ def rows_of(helper: Any, manifest: dict[str, Any]) -> list[dict[str, Any]]:
         rows.append({"name": name, "kind": "frontend" if name == "studio" else "svc", "repo": item["repository"], "installed": installed, "latest": f"v{version}",
                      "previous": (previous or {}).get("version"), "mode": "package", "action": action, "reason": reason, "state": "waiting", "step": "", "detail": "",
                      "error": "", "log": [], "order": len(rows), "downgrade": downgrade, "changes": list(item.get("changes", []))})
-    return rows
+    return rows + app_rows(helper, manifest, len(rows))
 
 
 def report_look(helper: Any, manifest: dict[str, Any] | None, error: str = "", detail: str = "") -> None:
@@ -163,6 +214,7 @@ def kept_manifest(helper: Any) -> dict[str, Any] | None:
         return None
     manifest["digest"] = hashlib.sha256(content).hexdigest()
     manifest["packages"] = {c["component"]: opened / c["package"].rsplit("/", 1)[-1] for c in manifest["components"]}
+    manifest["appFiles"] = ub.app_files(manifest, opened)
     return manifest
 
 
@@ -305,7 +357,7 @@ def install(helper: Any, plan_id: str, code: str, downgrade_confirmed: bool) -> 
     threading.Thread(target=keep_beating, daemon=True).start()
     try:
         before = snapshot(helper, manifest)
-        for row in wanted:
+        for row in [r for r in wanted if r["kind"] != "app"]:
             name = row["name"]
             row["state"] = "running"
             helper.device.say = lambda text, row=row: helper.say(row, text)
@@ -333,6 +385,18 @@ def install(helper: Any, plan_id: str, code: str, downgrade_confirmed: bool) -> 
             helper.report["bundle"]["detail"] = f"not healthy after the installation: {', '.join(bad)}"[:200]
             print(f"HELPER=NOT_HEALTHY {', '.join(bad)}")
             return finish_failed(helper, by_name, done, "not_healthy_after", bad[0][:60])
+        # the apps go last: they are handed out only once the programs they talk to are well
+        for row in [r for r in wanted if r["kind"] == "app"]:
+            app = row["name"][len("app-"):]
+            row["state"] = "running"
+            try:
+                publish_app(helper, manifest, app)
+            except OSError as failure:
+                row["state"], row["error"] = "failed", "write_failed"
+                helper.say(row, f"{row['name']}: {failure}")
+                return finish_failed(helper, by_name, done, "write_failed", row["name"])
+            row["installed"], row["state"] = row["latest"].lstrip("v"), "done"
+            helper.say(row, f"{row['name']}: {row['installed']} is ready for the phones", "verifying")
         helper.report["state"] = "done"
         helper.save()
         journal.unlink(missing_ok=True)

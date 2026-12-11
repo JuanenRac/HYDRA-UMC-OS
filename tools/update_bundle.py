@@ -8,6 +8,7 @@
 
     python tools/update_bundle.py make --name 2-spring --workspace .. --component server --component studio --out dist-bundles
     python tools/update_bundle.py make --name hotfix --workspace .. --package downloads/hydra-twin-0.2.2.tgz --out dist-bundles
+    python tools/update_bundle.py make --name apps --workspace .. --app ../HYDRA-UMC-ANDROID-CONTROL/dist/release-X/HYDRA-UMC-ANDROID-CONTROL-release.apk --out dist-bundles
     python tools/update_bundle.py verify dist-bundles/hydra-bundle-hotfix.tar
 
 The file `hydra-bundle-<name>.tar` is a plain (not compressed) tar that holds, and holds nothing else:
@@ -16,6 +17,9 @@ The file `hydra-bundle-<name>.tar` is a plain (not compressed) tar that holds, a
   of the releases, of `hydra-umc-update-bundle/1\\n<sha256 of bundle.json>`.
 * `train.json` and `train.json.sig`: the version train (repository, version, commit), in the shape and with the signature that HYDRA-UMC-UPDATER reads.
 * `packages/hydra-<component>-<version>.tgz` with its `.sha256` and `.sig`: the signed package of each program (tools/package_component.py).
+* `apps/hydra-app-<phone|watch>-<version>.apk`, when asked (`--app`): the Android app of the phone or of the watch, which the device then hands to them. Its size and
+  SHA-256 are in the signed list like those of every file; Android checks the signature of the app itself when it installs it. A device whose helper is older than
+  this refuses a bundle that holds one.
 
 Reading it treats the file as hostile: it must be within the size limit, hold only plain files with these names, and its signature is checked before anything else of
 it is read; each file is then copied under a name this tool builds and compared with the signed size and SHA-256; the packages are decompressed only after their own
@@ -65,11 +69,15 @@ TRAIN_DOMAIN = b"hydra-umc-updater-train/1\n"
 DEFAULT_MAX_BYTES = 512 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_COMPONENTS = 60
-MAX_MEMBERS = 4 + 3 * MAX_COMPONENTS
+MAX_MEMBERS = 4 + 3 * MAX_COMPONENTS + 2  # the last two: the apps
 MAX_CHANGES = 40
 MAX_CHANGE_CHARS = 300
 TOP_FILES = ("bundle.json", "bundle.json.sig", "train.json", "train.json.sig")
 PACKAGE_MEMBER = re.compile(r"^packages/(hydra-[a-z][a-z0-9-]{0,60}-\d{1,6}(?:\.\d{1,6}){2,3}\.tgz)(\.sha256|\.sig)?$")
+APP_MEMBER = re.compile(r"^apps/hydra-app-(?:phone|watch)-\d{1,6}(?:\.\d{1,6}){2,3}\.apk$")
+# the two Android apps a bundle may carry, and the package both are published under (the watch one requires the watch feature)
+APPS = {"phone": "HYDRA-UMC-ANDROID-CONTROL", "watch": "HYDRA-UMC-WATCH"}
+APP_PACKAGE = "com.hydraumc.control"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$")
 VERSION = re.compile(r"^\d{1,6}(\.\d{1,6}){2,3}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -105,7 +113,7 @@ def _members(tar: tarfile.TarFile) -> dict[str, tarfile.TarInfo]:
         name = member.name
         if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE) or member.sparse is not None:
             raise BundleRefused("bundle_bad_format", f"{name[:80]!r} is not a plain file (links, folders and devices are refused)")
-        if name not in TOP_FILES and not PACKAGE_MEMBER.fullmatch(name):
+        if name not in TOP_FILES and not PACKAGE_MEMBER.fullmatch(name) and not APP_MEMBER.fullmatch(name):
             raise BundleRefused("bundle_bad_format", f"{name[:80]!r} is not a file of a bundle")
         if name in found:
             raise BundleRefused("bundle_bad_format", f"{name} is there twice")
@@ -139,13 +147,13 @@ def parse_manifest(content: bytes) -> dict[str, Any]:
         raise bad(f"bundle.json is not a {SCHEMA} file of {ECOSYSTEM}")
     if not isinstance(data.get("name"), str) or not NAME.fullmatch(data["name"]):
         raise bad("the name of the bundle is not a plain name")
-    files, components = data.get("files"), data.get("components")
-    if not isinstance(files, list) or not isinstance(components, list) or not 1 <= len(components) <= MAX_COMPONENTS:
+    files, components, apps = data.get("files"), data.get("components"), data.get("apps", [])
+    if not isinstance(files, list) or not isinstance(components, list) or not isinstance(apps, list) or not components and not apps or len(components) > MAX_COMPONENTS or len(apps) > len(APPS):
         raise bad("bundle.json lists no programs, or too many")
     listed: set[str] = set()
     for item in files:
         name = item.get("name") if isinstance(item, dict) else None
-        if not isinstance(name, str) or name in listed or name.startswith("bundle.json") or not (name in TOP_FILES or PACKAGE_MEMBER.fullmatch(name)):
+        if not isinstance(name, str) or name in listed or name.startswith("bundle.json") or not (name in TOP_FILES or PACKAGE_MEMBER.fullmatch(name) or APP_MEMBER.fullmatch(name)):
             raise bad("the list of files names something a bundle does not hold")
         if not isinstance(item.get("size"), int) or item["size"] < 0 or not isinstance(item.get("sha256"), str) or not SHA256.fullmatch(item["sha256"]):
             raise bad(f"{name} has no size or SHA-256")
@@ -170,6 +178,22 @@ def parse_manifest(content: bytes) -> dict[str, Any]:
         if not isinstance(changes, list) or len(changes) > MAX_CHANGES or not all(isinstance(c, str) and len(c) <= MAX_CHANGE_CHARS for c in changes):
             raise bad(f"{component}: the list of changes is not a short list of lines")
         used |= {package, package + ".sha256", package + ".sig"}
+    for item in apps:
+        if not isinstance(item, dict):
+            raise bad("an app of the list is not described")
+        app, version, code = item.get("app"), item.get("version"), item.get("versionCode")
+        if app not in APPS or app in seen or not isinstance(version, str) or not VERSION.fullmatch(version) or type(code) is not int or not 1 <= code <= 2_100_000_000:
+            raise bad("an app of the list is unknown, listed twice or without a version")
+        seen.add(app)
+        if item.get("repository") != APPS[app] or not isinstance(item.get("commit"), str) or not COMMIT.fullmatch(item["commit"]):
+            raise bad(f"app {app}: repository or commit is wrong")
+        member = f"apps/hydra-app-{app}-{version}.apk"
+        if item.get("file") != member or member not in listed:
+            raise bad(f"app {app}: its file is not there")
+        changes = item.get("changes", [])
+        if not isinstance(changes, list) or len(changes) > MAX_CHANGES or not all(isinstance(c, str) and len(c) <= MAX_CHANGE_CHARS for c in changes):
+            raise bad(f"app {app}: the list of changes is not a short list of lines")
+        used.add(member)
     if used != listed:
         raise bad("a file of the bundle belongs to no program")
     return data
@@ -185,14 +209,14 @@ def check_train(content: bytes, manifest: dict[str, Any]) -> None:
         raise BundleRefused("bundle_bad_format", "train.json is not a version train") from error
     if ecosystem != ECOSYSTEM:
         raise BundleRefused("bundle_bad_format", "the train is of another ecosystem")
-    for item in manifest["components"]:
+    for item in [*manifest["components"], *manifest.get("apps", [])]:
         if rows.get(item["repository"]) != (item["version"], item["commit"]):
-            raise BundleRefused("bundle_content_mismatch", f"{item['component']} {item['version']} is not what the version train lists")
+            raise BundleRefused("bundle_content_mismatch", f"{item.get('component') or item.get('app')} {item['version']} is not what the version train lists")
 
 
 def open_bundle(bundle: Path, destination: Path, public_key_hex: str, *, max_bytes: int = DEFAULT_MAX_BYTES, reserve_bytes: int = 0) -> dict[str, Any]:
     """Check the whole bundle and leave its files in `destination` (which must not exist). Returns the manifest, with `packages`: component -> path of its
-    package. Raises BundleRefused and leaves nothing otherwise."""
+    package, and `appFiles`: app -> path of its APK. Raises BundleRefused and leaves nothing otherwise."""
     if destination.exists():
         raise BundleRefused("bundle_bad_format", "the folder to open it in is already there")
     try:
@@ -256,7 +280,11 @@ def open_bundle(bundle: Path, destination: Path, public_key_hex: str, *, max_byt
         raise BundleRefused("bundle_bad_format", "the file is not a bundle (a plain tar)") from error
     except OSError as error:
         raise BundleRefused("bundle_bad_format", f"the bundle cannot be opened: {error.strerror or error}") from error
-    return {**manifest, "packages": packages}
+    return {**manifest, "packages": packages, "appFiles": app_files(manifest, destination)}
+
+
+def app_files(manifest: dict[str, Any], folder: Path) -> dict[str, Path]:
+    return {item["app"]: folder / item["file"].rsplit("/", 1)[-1] for item in manifest.get("apps", [])}
 
 
 # ---- making -----------------------------------------------------------------------------------------------------------------------------------------------
@@ -274,8 +302,9 @@ def read_seed(key_file: Path) -> bytes:
         raise SystemExit(f"the key file {key_file} is not an unencrypted Ed25519 private key") from None
 
 
-def changes_of(repo: Path, version: str) -> list[str]:
-    """The lines of the CHANGELOG for this version: what is under [Unreleased] and under [version]. Empty when there is no CHANGELOG."""
+def changes_of(repo: Path, version: str, unreleased: bool = True) -> list[str]:
+    """The lines of the CHANGELOG for this version: what is under [version] and, unless told otherwise (an app already built does not hold it), under
+    [Unreleased]. Empty when there is no CHANGELOG."""
     try:
         text = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -285,7 +314,7 @@ def changes_of(repo: Path, version: str) -> list[str]:
     for line in text.splitlines():
         if line.startswith("## "):
             head = line[3:].strip().lower()
-            taking = head.startswith("[unreleased]") or head.startswith(f"[{version}]")
+            taking = unreleased and head.startswith("[unreleased]") or head.startswith(f"[{version}]")
             continue
         if not taking:
             continue
@@ -318,8 +347,8 @@ def canonical_train(name: str, repositories: list[dict[str, str]]) -> bytes:
     return (json.dumps(train, indent=2, ensure_ascii=True) + "\n").encode("ascii")
 
 
-def write_bundle(name: str, packages: list[Path], workspace: Path, out: Path, seed: bytes, *, trust_file: Path | None = None) -> Path:
-    """The bundle of these signed packages (each with its .sha256 and .sig beside it)."""
+def write_bundle(name: str, packages: list[Path], workspace: Path, out: Path, seed: bytes, *, trust_file: Path | None = None, apks: list[Path] | None = None) -> Path:
+    """The bundle of these signed packages (each with its .sha256 and .sig beside it) and Android apps."""
     if not NAME.fullmatch(name):
         raise SystemExit("the name may only hold letters, digits, dot, dash and underscore")
     public = pc.trusted_key(trust_file)
@@ -347,16 +376,41 @@ def write_bundle(name: str, packages: list[Path], workspace: Path, out: Path, se
         components.append({"component": component, "repository": repository, "version": version, "commit": commit, "package": inside, "changes": changes_of(repo, version)})
         for suffix in ("", ".sha256", ".sig"):
             members.append((inside + suffix, package.parent / (package.name + suffix)))
-    if not components:
-        raise SystemExit("a bundle holds at least one program")
+    apps: list[dict[str, Any]] = []
+    for apk in apks or []:
+        reader = _load("apk_info")
+        try:
+            info = reader.read_apk(apk)
+        except reader.ApkRefused as error:
+            raise SystemExit(f"{apk.name}: {error}") from error
+        if info["package"] != APP_PACKAGE or not VERSION.fullmatch(info["versionName"]):
+            raise SystemExit(f"{apk.name} is not an app of HYDRA-UMC ({info['package']} {info['versionName']})")
+        app = "watch" if info["watch"] else "phone"
+        if any(a["app"] == app for a in apps):
+            raise SystemExit(f"two apps for the {app} were given")
+        repository, version = APPS[app], info["versionName"]
+        repo = workspace / repository
+        if not repo.is_dir():
+            raise SystemExit(f"{repository} is not in {workspace}: its commit and its changes are read there")
+        commit = commit_of(repo, version)
+        repositories[repository] = {"name": repository, "version": version, "commit": commit}
+        inside = f"apps/hydra-app-{app}-{version}.apk"
+        apps.append({"app": app, "repository": repository, "version": version, "versionCode": info["versionCode"], "commit": commit, "file": inside, "changes": changes_of(repo, version, unreleased=False)})
+        members.append((inside, apk))
+    if not components and not apps:
+        raise SystemExit("a bundle holds at least one program or app")
     train = canonical_train(name, [repositories[key] for key in sorted(repositories)])
     members = [("train.json", train), ("train.json.sig", (pc.ed25519_sign(seed, signed_text(TRAIN_DOMAIN, train)).hex() + "\n").encode("ascii")), *members]
     files = []
     for inside, source in members:
         data = source if isinstance(source, bytes) else source.read_bytes()
         files.append({"name": inside, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-    manifest = (json.dumps({"schema": SCHEMA, "ecosystem": ECOSYSTEM, "name": name, "components": sorted(components, key=lambda c: c["component"]), "files": files},
-                           indent=2, ensure_ascii=True) + "\n").encode("ascii")
+    content: dict[str, Any] = {"schema": SCHEMA, "ecosystem": ECOSYSTEM, "name": name, "components": sorted(components, key=lambda c: c["component"])}
+    if apps:
+        # left out when there is none, so that a bundle of programs only stays one an earlier helper opens
+        content["apps"] = sorted(apps, key=lambda a: a["app"])
+    content["files"] = files
+    manifest = (json.dumps(content, indent=2, ensure_ascii=True) + "\n").encode("ascii")
     signature = (pc.ed25519_sign(seed, signed_text(BUNDLE_DOMAIN, manifest)).hex() + "\n").encode("ascii")
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"hydra-bundle-{name}.tar"
@@ -373,7 +427,7 @@ def write_bundle(name: str, packages: list[Path], workspace: Path, out: Path, se
     return target
 
 
-def make(name: str, workspace: Path, out: Path, key_file: Path, components: list[str], packages: list[Path], *, trust_file: Path | None = None) -> Path:
+def make(name: str, workspace: Path, out: Path, key_file: Path, components: list[str], packages: list[Path], *, trust_file: Path | None = None, apks: list[Path] | None = None) -> Path:
     seed = read_seed(key_file)
     if pc.ed25519_public_key(seed).hex() != pc.trusted_key(trust_file):
         raise SystemExit("the key that would sign is not the one this repository trusts: the device would refuse the bundle")
@@ -399,7 +453,7 @@ def make(name: str, workspace: Path, out: Path, key_file: Path, components: list
             if not (stage / (given.name + ".sig")).is_file():
                 pc.sign_package(copy, seed, trust_file)
             ready.append(copy)
-        return write_bundle(name, ready, workspace, out, seed, trust_file=trust_file)
+        return write_bundle(name, ready, workspace, out, seed, trust_file=trust_file, apks=apks)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -410,6 +464,7 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--workspace", type=Path, default=HERE.parent.parent, help="the folder that holds the HYDRA-UMC repositories")
     build.add_argument("--component", action="append", default=[], help="a program to pack from its repository (repeat)")
     build.add_argument("--package", action="append", default=[], type=Path, help="a package already built, with its .sha256 beside it (repeat)")
+    build.add_argument("--app", action="append", default=[], type=Path, help="the signed APK of the phone app or of the watch app (repeat)")
     build.add_argument("--out", type=Path, default=Path("dist-bundles"))
     build.add_argument("--key", type=Path, help="the private key file (default: HYDRA_RELEASE_KEY or ~/.hydra-umc-keys/hydra_release_ed25519.pem)")
     build.add_argument("--trust-file", type=Path, help="the public key the device trusts (default: config/release_key.pub)")
@@ -428,9 +483,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"BUNDLE=OK {found['name']}")
         for item in found["components"]:
             print(f"  {item['component']} {item['version']} ({item['commit'][:12]})")
+        for item in found.get("apps", []):
+            print(f"  app {item['app']} {item['version']} code {item['versionCode']} ({item['commit'][:12]})")
         return 0
     target = make(arguments.name, arguments.workspace.resolve(), arguments.out.resolve(), arguments.key or pc.key_path(), arguments.component,
-                  [p.resolve() for p in arguments.package], trust_file=arguments.trust_file)
+                  [p.resolve() for p in arguments.package], trust_file=arguments.trust_file, apks=[p.resolve() for p in arguments.app])
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     target.with_name(target.name + ".sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii", newline="\n")
     print(f"{target}  {digest}")

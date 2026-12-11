@@ -65,6 +65,14 @@ python tools/update_bundle.py verify dist-bundles/hydra-bundle-spring.tar
 
 In Studio, an administrator uploads it in Configuration > Updates; HYDRA-UMC-SERVER leaves it for the root helper (`/api/admin/update-bundle`), which keeps its own copy, treats it as hostile (size limit, plain files with known names only, no links and no path that leaves its folder, signature first, free disk checked) and writes what it would do. Nothing is installed until the administrator presses Install, signs in again and gives the one-time code; an older version asks for the password once more. The programs are installed one at a time. If one does not come up, or if after the last one any `hydra-umc-*` service or health route that was well before is not (also after `bundleSettleS` seconds), every program of the file is put back, newest first, and Studio says so.
 
+**The Android apps in the same file.** `--app FILE.apk` (repeat) puts the signed APK of the phone app (HYDRA-UMC-ANDROID-CONTROL) or of the watch app (HYDRA-UMC-WATCH) in the bundle; `tools/apk_info.py` reads which of the two it is, its version and its versionCode, and refuses another package or a file without a signature block. A bundle may hold only apps:
+
+```bash
+python tools/update_bundle.py make --name apps --workspace .. --app phone.apk --app watch.apk --out dist-bundles
+```
+
+In Studio they show as the rows `app-phone` and `app-watch`. Installing leaves them, after the programs of the file are well, in `/var/lib/hydra-umc-apps` (`phone.apk`, `watch.apk`), where HYDRA-UMC-SERVER reads them when its configuration has `"appUpdates": {"enabled": true}`; the phone then offers the update to the person using it. One that is not newer than the one there is left alone, and nothing of an app is installed on the device itself. A helper older than this refuses a file that holds an app: update the helper first, with a bundle without apps. It has not run on a CM5.
+
 What root has to do once on the device: run `provisioning/install_root_helper.sh hydra-helper-<version>.tgz --apply` after the server has started once. It installs the helper from its signed package, writes `{"enabled": true, "requireTotp": true, "allowBundle": true}` in `/etc/hydra-umc/helper.json`, switches on `maintenance.enabled`, `fleetUpdate.helper` and `bundleUpload.enabled` in the server configuration, starts the trigger and, on a terminal, makes the one-time code secret (otherwise run `root_helper.py totp-enroll`). A setting that was there before is kept; `--no-panel` leaves the helper off. No rule of sudo is needed: the server only writes files in its own data folder.
 
 **Two slots, built and checked on the host only.** `provisioning/ab_slots.py` is the state machine of a

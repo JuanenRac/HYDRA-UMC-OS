@@ -12,10 +12,12 @@ import importlib.util
 import io
 import json
 import os
+import struct
 import subprocess
 import sys
 import tarfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -28,7 +30,48 @@ spec.loader.exec_module(bench)
 rh, pi, pc, dr = bench.rh, bench.pi, bench.pc, bench.dr
 ub = rh.bundles()
 bh = rh._beside("bundle_helper")
+ai = ub._load("apk_info")
 COMMIT = "a" * 40
+
+
+def binary_manifest(package: str, version: str, code: int, watch: bool) -> bytes:
+    """The AndroidManifest.xml of a built app, with only what is read of it."""
+    texts = ["versionCode", "versionName", "name", "package", "manifest", "uses-feature", package, version, "android.hardware.type.watch"]
+    chunk = lambda kind, header, rest: struct.pack("<HHI", kind, header, 8 + len(rest)) + rest
+    encoded = [bytes([len(t), len(t)]) + t.encode() + b"\0" for t in texts]
+    offsets = [sum(len(e) for e in encoded[:i]) for i in range(len(encoded))]
+    body = b"".join(encoded)
+    body += b"\0" * (-len(body) % 4)
+    pool = chunk(0x0001, 28, struct.pack("<IIIII", len(texts), 0, 0x100, 28 + 4 * len(texts), 0) + struct.pack(f"<{len(texts)}I", *offsets) + body)
+    resources = chunk(0x0180, 8, struct.pack("<3I", 0x0101021B, 0x0101021C, 0x01010003))
+    attribute = lambda name, kind, data, raw=-1: struct.pack("<IIiHBBI", 0xFFFFFFFF, texts.index(name), raw, 8, 0, kind, data)
+    element = lambda name, attributes: chunk(0x0102, 16, struct.pack("<IIIIHHHHHH", 1, 0xFFFFFFFF, 0xFFFFFFFF, texts.index(name), 20, 20, len(attributes), 0, 0, 0) + b"".join(attributes))
+    end = lambda name: chunk(0x0103, 16, struct.pack("<IIII", 1, 0xFFFFFFFF, 0xFFFFFFFF, texts.index(name)))
+    text = lambda name, value: attribute(name, 0x03, texts.index(value), texts.index(value))
+    rest = pool + resources + element("manifest", [attribute("versionCode", 0x10, code), text("versionName", version), text("package", package)])
+    if watch:
+        rest += element("uses-feature", [text("name", "android.hardware.type.watch")]) + end("uses-feature")
+    rest += end("manifest")
+    return struct.pack("<HHI", 3, 8, 8 + len(rest)) + rest
+
+
+def make_apk(path: Path, version: str = "0.8.1.3", code: int = 82, watch: bool = False, package: str = "com.hydraumc.control", signed: bool = True) -> Path:
+    """A zip with a manifest and, when `signed`, a signature block of the v2 scheme before its directory (nothing is really signed)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("AndroidManifest.xml", binary_manifest(package, version, code, watch))
+    data = buffer.getvalue()
+    if signed:
+        end = data.rfind(b"PK\x05\x06")
+        directory = struct.unpack_from("<I", data, end + 16)[0]
+        pair = struct.pack("<QI", 8, 0x7109871A) + b"\0\0\0\0"
+        size = len(pair) + 24
+        block = struct.pack("<Q", size) + pair + struct.pack("<Q", size) + b"APK Sig Block 42"
+        tail = bytearray(data[directory:])
+        struct.pack_into("<I", tail, end - directory + 16, directory + len(block))
+        data = data[:directory] + block + bytes(tail)
+    path.write_bytes(data)
+    return path
 
 
 class BundleBase(bench.Base):
@@ -381,6 +424,88 @@ class HelperBundleTests(BundleBase):
         targets = {target for _source, target in pc.LAYOUT["helper"][1]}
         self.assertTrue({"tools/bundle_helper.py", "tools/update_bundle.py"} <= targets)
 
+
+class AppTests(HelperBundleTests):
+    """A bundle that carries the Android apps of the phone and of the watch."""
+
+    def apk(self, **fields) -> Path:
+        return make_apk(self.root / f"app-{os.urandom(4).hex()}.apk", **fields)
+
+    def app_bundle(self, apks: list[Path], programs: dict[str, str] | None = None) -> Path:
+        packages = [self.package(component, version) for component, version in (programs or {}).items()]
+        for repository in [*ub.APPS.values(), *(pc.LAYOUT[c][0] for c in programs or {})]:
+            (self.workspace() / repository).mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(ub, "commit_of", lambda repo, version: COMMIT):
+            return ub.write_bundle("apps", packages, self.workspace(), self.root / "bundles" / os.urandom(4).hex(), self.seed, trust_file=self.trust, apks=apks)
+
+    def held(self, app: str) -> bytes | None:
+        path = self.device.path(bh.APPS_DIR) / f"{app}.apk"
+        return path.read_bytes() if path.is_file() else None
+
+    def test_the_manifest_of_an_apk_says_which_app_it_is(self) -> None:
+        self.assertEqual(ai.read_apk(self.apk()), {"package": "com.hydraumc.control", "versionName": "0.8.1.3", "versionCode": 82, "watch": False})
+        self.assertTrue(ai.read_apk(self.apk(watch=True, version="0.3.9", code=32))["watch"])
+        for wrong in (self.apk(signed=False), self.root / "release_key.pub"):
+            with self.assertRaises(ai.ApkRefused):
+                ai.read_apk(wrong)
+
+    def test_a_bundle_carries_both_apps_with_their_versions_in_the_signed_list(self) -> None:
+        phone, watch = self.apk(), self.apk(watch=True, version="0.3.9", code=32)
+        found = self.open(self.app_bundle([phone, watch]))
+        self.assertEqual([(a["app"], a["version"], a["versionCode"]) for a in found["apps"]], [("phone", "0.8.1.3", 82), ("watch", "0.3.9", 32)])
+        self.assertEqual(found["components"], [])
+        self.assertEqual(found["appFiles"]["watch"].read_bytes(), watch.read_bytes())
+
+    def test_the_changes_of_an_app_are_the_ones_of_the_version_that_was_built(self) -> None:
+        repo = self.workspace() / ub.APPS["phone"]
+        repo.mkdir(parents=True)
+        (repo / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n- not in this file\n\n## [0.8.1.3]\n- in it\n", encoding="utf-8")
+        self.assertEqual(self.open(self.app_bundle([self.apk()]))["apps"][0]["changes"], ["in it"])
+
+    def test_a_bundle_of_programs_only_has_no_list_of_apps(self) -> None:
+        self.assertNotIn("apps", self.open(self.bundle({"datalake": "0.2.7"})))
+
+    def test_an_app_of_something_else_or_twice_the_same_is_not_packed(self) -> None:
+        for apks in ([self.apk(package="com.other.app")], [self.apk(signed=False)], [self.apk(), self.apk(code=83)]):
+            with self.assertRaises(SystemExit):
+                self.app_bundle(apks)
+
+    def test_a_changed_apk_refuses_the_whole_file(self) -> None:
+        bundle = self.app_bundle([self.apk()])
+        changed = self.rewrite(bundle, lambda m: [(i, d[:-1] + bytes([d[-1] ^ 1]) if i.name.startswith("apps/") else d) for i, d in m])
+        self.refused(changed, "bundle_content_mismatch")
+
+    def test_the_helper_leaves_the_apps_for_the_server_only_when_asked_to_install(self) -> None:
+        phone = self.apk()
+        self.assertEqual(self.upload(self.app_bundle([phone])), 0)
+        self.assertEqual([(r["name"], r["kind"], r["installed"], r["latest"], r["action"]) for r in self.report()["services"]], [("app-phone", "app", None, "v0.8.1.3", "update")])
+        self.assertIsNone(self.held("phone"))
+        self.assertEqual(self.install(), 0, self.report())
+        self.assertEqual((self.report()["state"], self.report()["services"][0]["state"]), ("done", "done"))
+        self.assertEqual(self.held("phone"), phone.read_bytes())
+
+    def test_an_app_that_is_not_newer_is_left_alone(self) -> None:
+        newer = self.apk(version="0.8.1.4", code=83)
+        self.upload(self.app_bundle([newer]))
+        self.assertEqual(self.install(), 0)
+        self.upload(self.app_bundle([self.apk()]))
+        self.assertEqual((self.report()["services"][0]["action"], self.report()["services"][0]["reason"]), ("skip", "installed_newer"))
+        self.assertEqual(self.install(), 3)
+        self.assertEqual(self.report()["error"], "nothing_to_install")
+        self.assertEqual(self.held("phone"), newer.read_bytes())
+
+    def test_programs_that_do_not_come_up_leave_no_app_behind(self) -> None:
+        self.two_programs()
+        self.upload(self.app_bundle([self.apk()], {"datalake": "0.2.7"}))
+        with mock.patch.object(bh, "wait_healthy", lambda helper, before: ["hydra-umc-datalake.service"]):
+            self.assertEqual(self.install(), 2)
+        self.assertEqual((self.report()["state"], self.version("datalake")), ("failed", "0.2.6"))
+        self.assertIsNone(self.held("phone"))
+
+
+# the tests of the class it is built on run once, in that class
+for _name in [n for n in vars(HelperBundleTests) if n.startswith("test_")]:
+    setattr(AppTests, _name, None)
 
 del bench  # the tests of the other file are not run again from here
 
