@@ -82,6 +82,12 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(len(state["current"]["sha256"]), 64)
         self.assertEqual([p.name for p in (self.root / "server" / "releases").iterdir()], [state["current"]["release"]])
 
+    @unittest.skipIf(os.name == "nt", "folder permissions are those of POSIX")
+    def test_the_folder_of_a_release_can_be_entered_by_the_user_of_the_service(self) -> None:
+        state = self.install(self.package("0.8.1.0"))
+        release = self.root / "server" / "releases" / state["current"]["release"]
+        self.assertEqual(release.stat().st_mode & 0o777, 0o755)
+
     def test_a_newer_package_replaces_it_and_the_old_one_stays_as_previous(self) -> None:
         self.install(self.package("0.8.1.0"))
         state = self.install(self.package("0.8.1.1"))

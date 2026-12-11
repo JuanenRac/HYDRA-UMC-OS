@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.9] - An installed release can be started by its service
+
+- **A release installed from a signed package could not be started:** its folder kept the permissions of the temporary folder it was unpacked into, which only root can enter, so a service that runs as its own user failed to start and the installation went back. The folder of a release is now 0755 (`tools/deploy_release.py`), with a test of it.
+
 ## [0.6.8] - Update from a signed file, set up of the observer and the spi_bridge, installers
 
 - **The spi_bridge has an installer:** `provisioning/install_spi_bridge.sh` installs the bridge of HYDRA-UMC and its unit, which reads `/etc/hydra-umc/spi-bridge.env`, listens on loopback and passes the heartbeat of the safety zones to the controller board. It is left disabled until the GPIO line and the key of this machine are set. Not run on a CM5.

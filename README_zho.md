@@ -36,7 +36,7 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| 版本 | `0.6.8` |
+| 版本 | `0.6.9` |
 | 成熟度 | 可用 |
 | 测试 | 168 (`python -m unittest discover -s agent/tests`) |
 | 技术栈 | Raspberry Pi OS ARM64 / Debian/apt / systemd / udev / NetworkManager |

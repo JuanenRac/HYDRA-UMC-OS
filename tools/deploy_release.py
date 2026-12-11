@@ -65,6 +65,7 @@ _spec.loader.exec_module(package_component)
 EXIT_REFUSED = 2
 EXIT_ROLLED_BACK = 3
 HISTORY_LIMIT = 50
+RELEASE_DIR_MODE = 0o755
 COMPONENT = re.compile(r"^[a-z][a-z0-9-]*$")
 
 STATE_DIR = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -275,6 +276,7 @@ def install(package: Path, root: Path, *, trusted_key: str | None = None, allow_
     staging = Path(tempfile.mkdtemp(prefix=".incoming-", dir=component.releases))
     try:
         extract(package, staging, verified)
+        os.chmod(staging, RELEASE_DIR_MODE)  # mkdtemp makes it for its owner only; the service runs as its own user and has to enter it
         final = component.releases / release_name
         os.replace(staging, final)
         link_state(component, final, settings["stateDirs"] or (kept_state_dirs(component) if settings.get("inheritStateLinks", True) else []))

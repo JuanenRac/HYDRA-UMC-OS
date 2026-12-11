@@ -36,7 +36,7 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| バージョン | `0.6.8` |
+| バージョン | `0.6.9` |
 | 成熟度 | 機能する |
 | テスト | 168 (`python -m unittest discover -s agent/tests`) |
 | 技術 | Raspberry Pi OS ARM64 / Debian/apt / systemd / udev / NetworkManager |
