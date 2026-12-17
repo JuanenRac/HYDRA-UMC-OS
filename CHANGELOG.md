@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **The README is regenerated from its source:** the iOS app is listed as SwiftUI in the related repositories, in the eight languages.
+
 - **The message of `install_spi_bridge.sh` for a missing library no longer reads like an install command:** the check of the package names (`verify_apt_packages.py`) took the words after `apt install` in the message for package names and failed; the message now names the two packages without that command.
 
 - **More tests for the provisioning scripts:** the judge of a two-slot trial (which services are asked, what makes a unit well, the routes of the registry, the slot that booted, the probe and the two commands), the check of the release of the system (every mode, widened lists, an unreadable file) and the part of the Wi-Fi set-up that talks to `nmcli` (arguments, output, a missing or slow command, the wait for the connection, the name of the set-up network).
