@@ -1,0 +1,76 @@
+# =============================================================================
+# HYDRA-UMC - the floor of the test coverage of the provisioning scripts and the deployment tools
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# The verifiers that need neither root, nor a service manager, nor a toolchain are run under coverage, lines and branches of provisioning/ and of the
+# deployment tools, and the run fails when either figure falls below the floor in docs/coverage_threshold.json. Every verifier runs in its own process;
+# .coveragerc makes coverage follow them and the scripts they start. The agent has its own floor in the simulation bench.
+# The floor is a little under what the verifiers reach; raising it is a change of that file, made with a figure measured by a run of this workflow.
+name: Coverage floor
+
+on:
+  push:
+    paths:
+      - "provisioning/**"
+      - "image-builder/**"
+      - "*.py"
+      - "*.json"
+      - "*.md"
+      - "tools/**"
+      - "config/**"
+      - "packages/**"
+      - "agent/**"
+      - "docs/**"
+      - "hydra-umc.project.json"
+      - ".coveragerc"
+      - ".github/workflows/coverage-floor.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  floor:
+    name: Measure the coverage and hold the floor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install coverage
+        run: python -m pip install "coverage>=7.10"
+
+      - name: Check out HYDRA-UMC-SDK as a sibling checkout (the contracts some verifiers read)
+        run: git clone --depth 1 https://github.com/JuanenRac/HYDRA-UMC-SDK.git ../HYDRA-UMC-SDK
+
+      - name: Run the verifiers under coverage
+        env:
+          PYTHONPATH: agent/src
+        run: |
+          failed=""
+          for verifier in tools/verify_*.py; do
+            if python -m coverage run --rcfile=.coveragerc "$verifier" > "$RUNNER_TEMP/verifier.log" 2>&1; then
+              echo "PASS $verifier"
+            else
+              echo "FAIL $verifier"
+              tail -n 5 "$RUNNER_TEMP/verifier.log"
+              failed="$failed $verifier"
+            fi
+          done
+          echo "FAILED_VERIFIERS=$failed"
+
+      - name: Report the coverage and hold the floor
+        run: |
+          python -m coverage combine --rcfile=.coveragerc
+          python -m coverage report --rcfile=.coveragerc --show-missing --skip-empty
+          python -m coverage json --rcfile=.coveragerc -o coverage.json
+          python tools/hold_coverage_floor.py coverage.json docs/coverage_threshold.json

@@ -1,0 +1,27 @@
+# The measure of the test coverage of the provisioning scripts and the deployment tools, read by the workflow coverage-floor.yml.
+# Every verifier runs in a process of its own and starts the scripts it checks in more processes: `patch = subprocess` makes coverage follow
+# them and `parallel` writes one data file each, joined by `coverage combine`.
+[run]
+branch = True
+parallel = True
+patch = subprocess
+source =
+    provisioning
+    tools
+
+[report]
+omit =
+    tools/verify_*.py
+    tools/_*.py
+    tools/ci_validate.py
+    tools/build_test.py
+    tools/check_password_eye.py
+    tools/extra_checks.py
+    tools/hydra_project_tool.py
+    tools/lessons_lint.py
+    tools/make_architecture.py
+    tools/make_structure.py
+    tools/pretty_run.py
+    tools/status_lights.py
+    tools/universal_readme_check.py
+    tools/workflow_hygiene.py

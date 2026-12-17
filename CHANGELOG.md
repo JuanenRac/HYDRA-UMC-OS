@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **The provisioning scripts and the deployment tools have a floor of test coverage:** the new workflow `coverage-floor.yml` runs the verifiers under coverage (lines and branches of `provisioning/` and of the deployment tools, following the scripts they start) and fails when a figure is under `docs/coverage_threshold.json` (`tools/hold_coverage_floor.py`, tested in `agent/tests/test_hold_coverage_floor.py`). The agent keeps its own floor in the simulation bench.
+
 ## [0.7.0] - A warning in the journal does not undo an installation
 
 - **The shared tool lock no longer names the removed workflow:** `tools/shared_tools.lock.json` drops `dashboard-dispatch.yml`, which is not part of the repository any more.
