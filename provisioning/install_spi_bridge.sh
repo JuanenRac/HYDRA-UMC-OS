@@ -25,7 +25,7 @@ SVC_USER=hydra-umc-spi
 
 [[ -d "$SOURCE/spi_bridge" && -f "$SOURCE/systemd/$UNIT" ]] || { echo "The spi_bridge source is incomplete: $SOURCE (check out HYDRA-UMC next to HYDRA-UMC-OS)" >&2; exit 2; }
 command -v python3 >/dev/null || { echo "The spi_bridge requires python3." >&2; exit 2; }
-python3 -c 'import spidev, gpiod; gpiod.request_lines' 2>/dev/null || { echo "The spi_bridge needs spidev and libgpiod 2: sudo apt install python3-spidev python3-libgpiod. Nothing was installed." >&2; exit 2; }
+python3 -c 'import spidev, gpiod; gpiod.request_lines' 2>/dev/null || { echo "The spi_bridge needs spidev and libgpiod 2: install the packages python3-spidev and python3-libgpiod with the package manager first. Nothing was installed." >&2; exit 2; }
 
 # shellcheck source=deploy_lib.sh
 source "$HERE/deploy_lib.sh"
