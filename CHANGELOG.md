@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **The message of `install_spi_bridge.sh` for a missing library no longer reads like an install command:** the check of the package names (`verify_apt_packages.py`) took the words after `apt install` in the message for package names and failed; the message now names the two packages without that command.
+
+- **More tests for the provisioning scripts:** the judge of a two-slot trial (which services are asked, what makes a unit well, the routes of the registry, the slot that booted, the probe and the two commands), the check of the release of the system (every mode, widened lists, an unreadable file) and the part of the Wi-Fi set-up that talks to `nmcli` (arguments, output, a missing or slow command, the wait for the connection, the name of the set-up network).
+
+- **The provisioning scripts and the deployment tools have a floor of test coverage:** the new workflow `coverage-floor.yml` runs the verifiers under coverage (lines and branches of `provisioning/` and of the deployment tools, following the scripts they start) and fails when a figure is under `docs/coverage_threshold.json` (`tools/hold_coverage_floor.py`, tested in `agent/tests/test_hold_coverage_floor.py`). The agent keeps its own floor in the simulation bench. The floor starts at 81 percent of the lines and 76 percent of the branches.
+
 ## [0.7.0] - A warning in the journal does not undo an installation
 
 - **The shared tool lock no longer names the removed workflow:** `tools/shared_tools.lock.json` drops `dashboard-dispatch.yml`, which is not part of the repository any more.
