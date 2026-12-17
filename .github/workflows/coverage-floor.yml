@@ -6,6 +6,8 @@
 # The verifiers that need neither root, nor a service manager, nor a toolchain are run under coverage, lines and branches of provisioning/ and of the
 # deployment tools, and the run fails when either figure falls below the floor in docs/coverage_threshold.json. Every verifier runs in its own process;
 # .coveragerc makes coverage follow them and the scripts they start. The agent has its own floor in the simulation bench.
+# Left out: the verifiers that need root (polkit and sudoers rules), the checkout of another project (the voice interface) or a machine with the real
+# service files (wifi set-up, preflight).
 # The floor is a little under what the verifiers reach; raising it is a change of that file, made with a figure measured by a run of this workflow.
 name: Coverage floor
 
@@ -52,21 +54,26 @@ jobs:
       - name: Check out HYDRA-UMC-SDK as a sibling checkout (the contracts some verifiers read)
         run: git clone --depth 1 https://github.com/JuanenRac/HYDRA-UMC-SDK.git ../HYDRA-UMC-SDK
 
-      - name: Run the verifiers under coverage
+      - name: Run the verifiers that read the agent under coverage
         env:
           PYTHONPATH: agent/src
         run: |
-          failed=""
-          for verifier in tools/verify_*.py; do
-            if python -m coverage run --rcfile=.coveragerc "$verifier" > "$RUNNER_TEMP/verifier.log" 2>&1; then
-              echo "PASS $verifier"
-            else
-              echo "FAIL $verifier"
-              tail -n 5 "$RUNNER_TEMP/verifier.log"
-              failed="$failed $verifier"
-            fi
+          for verifier in verify_agent_deployment_contract verify_unit_hardening verify_recovery_scope verify_npm_installer; do
+            python -m coverage run --rcfile=.coveragerc "tools/$verifier.py"
           done
-          echo "FAILED_VERIFIERS=$failed"
+          for pattern in test_hold_coverage_floor test_provisioning_ab_health test_provisioning_os_release_guard test_provisioning_wifi_nmcli; do
+            python -m coverage run --rcfile=.coveragerc -m unittest discover -s agent/tests -p "$pattern.py"
+          done
+
+      - name: Run the other verifiers under coverage
+        run: |
+          for verifier in ab_slots apt_packages backup_settings bump_version component_links deb_package deploy_release deploy_tree device_defaults \
+              device_identity firewall fleet_update gateway_env gateway_installer generate_secrets go_toolchain install_plan installer_generation \
+              kiosk_installer mqtt_tls optional_journals os_guard_and_docs package_component package_install platform_profile profiles result_keys \
+              rollback rust_toolchain safety_zones_install sdk_contracts sdk_provision secrets_panel service_identity service_registry \
+              spi_bridge_install trust_dir update_bundle updater_sudoers; do
+            python -m coverage run --rcfile=.coveragerc "tools/verify_$verifier.py"
+          done
 
       - name: Report the coverage and hold the floor
         run: |
