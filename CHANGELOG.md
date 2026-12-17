@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- **The shared project tool and validator are refreshed:** `doctor` counts a CHANGELOG note written right under the version heading, and the ecosystem release check reports a clear problem when `repositories` is not a list.
 - **The README is regenerated from its source:** the iOS app is listed as SwiftUI in the related repositories, in the eight languages.
 
 - **The message of `install_spi_bridge.sh` for a missing library no longer reads like an install command:** the check of the package names (`verify_apt_packages.py`) took the words after `apt install` in the message for package names and failed; the message now names the two packages without that command.
