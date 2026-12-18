@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **The SDK is pinned to its release 0.8.0.1:** every reference to HYDRA-UMC-SDK in this repository (dependency pins, workflow downloads and the lock file where there is one) names the tag v0.8.0.1.
+
 ## [0.7.1] - More tests for the provisioning scripts and a coverage floor for them
 
 - **The shared project tool and validator are refreshed:** `doctor` counts a CHANGELOG note written right under the version heading, and the ecosystem release check reports a clear problem when `repositories` is not a list.
