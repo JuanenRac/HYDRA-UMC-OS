@@ -144,10 +144,10 @@ class ServerContractTests(unittest.TestCase):
             (root / "package.json").write_text("{}", encoding="utf-8")
             (root / "package-lock.json").write_text("{}", encoding="utf-8")
 
-    INSTALLER = 'SERVER_USER="hydra-umc-server"\n'
+    INSTALLER = 'SVC_USER="hydra-umc-server"\n'
 
     def check(self, root: Path, installer: str | None = None) -> tuple[str, str]:
-        """Runs the contract with the installer text given (the check looks for a SERVER_USER line), whatever the installer of this checkout says."""
+        """Runs the contract with the installer text given (the check looks for a SVC_USER line), whatever the installer of this checkout says."""
         real = Path.read_text
         text = self.INSTALLER if installer is None else installer
 
@@ -192,7 +192,7 @@ class ServerContractTests(unittest.TestCase):
     def test_an_installer_that_disagrees_is_a_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self.build_server(Path(tmp) / "server")
-            _, err = self.check(Path(tmp) / "server", installer='SERVER_USER="other"\n')
+            _, err = self.check(Path(tmp) / "server", installer='SVC_USER="other"\n')
         self.assertIn("identity disagree", err)
 
     def test_an_incomplete_install_source_names_what_is_missing(self) -> None:
