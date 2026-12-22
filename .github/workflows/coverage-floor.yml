@@ -61,7 +61,7 @@ jobs:
           for verifier in verify_agent_deployment_contract verify_unit_hardening verify_recovery_scope verify_npm_installer; do
             python -m coverage run --rcfile=.coveragerc "tools/$verifier.py"
           done
-          for pattern in test_hold_coverage_floor test_provisioning_ab_health test_provisioning_os_release_guard test_provisioning_wifi_nmcli; do
+          for pattern in test_hold_coverage_floor test_provisioning_ab_health test_provisioning_os_release_guard test_provisioning_wifi_nmcli test_provisioning_wifi_flow test_provisioning_cm5_scripts; do
             python -m coverage run --rcfile=.coveragerc -m unittest discover -s agent/tests -p "$pattern.py"
           done
 
