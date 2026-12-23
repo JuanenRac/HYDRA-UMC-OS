@@ -6,6 +6,10 @@
 
 - **More tests for the branches of the provisioning scripts:** the Wi-Fi set-up (AP password rules, the credentials file, the wait for the association, the join attempt and its tracker, the web form over a loopback socket, the serving loop, the environment switches and `main`) is run against a fake NetworkManager, and the CM5 preflight and the list of CM5 projects are run on temporary folders. The workflow of the coverage floor runs the two new test files; the floors are unchanged.
 
+### Fixed
+
+- **The CM5 preflight of the control profile no longer fails with "identity disagree":** the check of the server contract looked for a `SERVER_USER="hydra-umc-server"` line, but `install_server.sh` names the account in `SVC_USER`; it now looks for `SVC_USER`, and the test of the contract uses the same name.
+
 ### Changed
 
 - The name and e-mail of the author are now in the file headers.

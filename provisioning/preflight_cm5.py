@@ -125,7 +125,7 @@ def validate_server_contract(server_root: Path) -> None:
         match = re.search(rf"(?m)^{key}=(.*)$", unit)
         if match is None or match.group(1).strip() != account:
             fail(f"HYDRA-UMC-SERVER systemd {key} must be {account}")
-    if f'SERVER_USER="{account}"' not in installer:
+    if f'SVC_USER="{account}"' not in installer:
         fail("install_server.sh and HYDRA-UMC-SERVER systemd identity disagree")
     required = ("dist", "public", "package.json", "package-lock.json")
     missing = [name for name in required if not (server_root / name).exists()]
