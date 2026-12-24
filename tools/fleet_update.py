@@ -674,7 +674,7 @@ def check_copy(env: Env, name: str, archive: Path, wanted: list[str]) -> None:
         except PermissionError:
             rc, text = env.sh(sudo(["tar", "tzf", str(archive)]), 900)
             if rc != 0:
-                raise StepFailed("backup_unchecked", f"the copy {archive} cannot be read to check it (write the sudo rule again with make_fleet_sudoers.py); nothing was changed")
+                raise StepFailed("backup_unchecked", f"the copy {archive} cannot be read to check it (write the sudo rule again with make_fleet_sudoers.py); nothing was changed") from None
             members = text.splitlines()
     except (OSError, EOFError, tarfile.TarError) as error:
         raise StepFailed("backup_empty", f"the copy {archive} cannot be read ({redact(str(error))[:80]}); nothing was changed") from error
