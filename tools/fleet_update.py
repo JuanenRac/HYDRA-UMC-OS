@@ -54,6 +54,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.error
@@ -645,21 +646,70 @@ def verify_installer_checkout(env: Env) -> str:
     return tags[0]
 
 
+STATE_DIRS = ("data", "models", "workspace")
+
+
+def member_name(path: str) -> str:
+    """A path as tar names it in an archive."""
+    return os.path.splitdrive(path)[1].replace(os.sep, "/").strip("/")
+
+
+def program_files(folder: Path) -> list[str]:
+    """The files and links of the program that an update replaces (not what it writes: data, models, workspace), as names of members."""
+    found: list[str] = []
+    for current, folders, files in os.walk(folder):
+        if current == str(folder):
+            folders[:] = [name for name in folders if name not in STATE_DIRS]
+        links = [name for name in folders if os.path.islink(os.path.join(current, name))]
+        found += [member_name(os.path.join(current, name)) for name in (*files, *links)]
+    return found
+
+
+def check_copy(env: Env, name: str, archive: Path, wanted: list[str]) -> None:
+    """The copy must hold what is going to be replaced: an update never goes on with a copy that could not put the program back."""
+    try:
+        try:
+            with tarfile.open(archive, "r:gz") as tar:
+                members = tar.getnames()
+        except PermissionError:
+            rc, text = env.sh(sudo(["tar", "tzf", str(archive)]), 900)
+            if rc != 0:
+                raise StepFailed("backup_unchecked", f"the copy {archive} cannot be read to check it (write the sudo rule again with make_fleet_sudoers.py); nothing was changed")
+            members = text.splitlines()
+    except (OSError, EOFError, tarfile.TarError) as error:
+        raise StepFailed("backup_empty", f"the copy {archive} cannot be read ({redact(str(error))[:80]}); nothing was changed") from error
+    held = {member.rstrip("/") for member in members}
+    prefix = member_name(str(env.root / name)) + "/"
+    missing = [member for member in wanted if member not in held]
+    if missing or not any(member.startswith(prefix) for member in held):
+        what = f"{len(missing)} of its files are not in it, first {missing[0].removeprefix(prefix)}" if missing else "it holds nothing of the program"
+        raise StepFailed("backup_empty", f"the copy {archive} is not complete: {what}; nothing was changed")
+
+
 def backup(env: Env, row: dict[str, Any]) -> str:
     """One copy per program under an exact name (`<name>.bak.tgz`: the rule of sudo needs no wildcard): the program, its unit and its drop-ins. A program that was cut in the
     middle keeps the copy it already had, because what is installed now may be half of the new one."""
     name = row["name"]
     out = env.backups / f"{name}.bak.tgz"
+    program = env.root / name
+    if program.is_symlink():
+        # tar keeps a link as a link: the copy would hold its name and nothing of the program
+        raise StepFailed("backup_is_link", f"{program} is a link, so a copy of it would be empty; update this program with its signed package; nothing was changed")
     if row.get("backup") == str(out) and row.get("resumedFrom") == "interrupted" and out.exists():
+        check_copy(env, name, out, [])
         row["unitFilesBefore"] = row.get("unitFilesBefore") or unit_files(env, row["unit"])
         env.say(row, f"{name}: the copy made before the cut is kept")
         return str(out)
     unit = row["unit"]
     members = [str(env.root / name).lstrip("/"), str(env.unit_dir / unit).lstrip("/"), str(env.unit_dir / f"{unit}.d").lstrip("/")]
     env.sh(sudo(["mkdir", "-p", str(env.backups)]), 60)
+    wanted = program_files(program)
+    if (env.unit_dir / unit).is_file():
+        wanted.append(member_name(str(env.unit_dir / unit)))
     rc, text = env.sh(sudo(["tar", "czf", str(out), "--ignore-failed-read", "-C", "/", *members]), 900)
     if rc != 0:
         raise StepFailed("backup_failed", text.strip()[-200:])
+    check_copy(env, name, out, wanted)
     row["backup"] = str(out)
     row["unitFilesBefore"] = unit_files(env, unit)
     return str(out)

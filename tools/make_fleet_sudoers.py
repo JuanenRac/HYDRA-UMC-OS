@@ -45,6 +45,7 @@ def commands(installers: list[dict], workspace: str, root: str, backups: str, un
         members = [f"{root}/{name}".lstrip("/"), f"{unit_dir}/{unit}".lstrip("/"), f"{unit_dir}/{unit}.d".lstrip("/")]
         out += [
             ["tar", "czf", archive, "--ignore-failed-read", "-C", "/", *members],
+            ["tar", "tzf", archive],
             ["tar", "xzf", archive, "-C", "/"],
             ["rm", "-rf", f"{unit_dir}/{unit}.d", f"{root}/{name}.tmp"],
             ["rm", "-rf", f"{root}/{name}.failed"],
