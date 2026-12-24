@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- **The copy made before an update can no longer be empty:** a program that runs from its link (after it moved to signed packages) was copied as a bare link, so the archive held the name of the folder and nothing else. `tools/fleet_update.py` now refuses to copy a link, reads every copy it makes and stops the update with a clear message, before anything is replaced, when a file of the program or its unit is not in it. The sudo rule of `tools/make_fleet_sudoers.py` has one more command (`tar tzf` of the copy) for an account that cannot read the archive: write the rule again on a device that has it.
+- **The CM5 recovery backup keeps the data of a program that runs from its link:** the scope now names the real folder under `/opt/hydra-umc/.components/<program>/state/data` instead of the link to it.
 - **The CM5 preflight of the control profile no longer fails with "identity disagree":** the check of the server contract looked for a `SERVER_USER="hydra-umc-server"` line, but `install_server.sh` names the account in `SVC_USER`; it now looks for `SVC_USER`, and the test of the contract uses the same name.
 
 ### Changed

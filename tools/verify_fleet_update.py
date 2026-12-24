@@ -19,10 +19,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("fleet_update", HERE / "fleet_update.py")
@@ -92,6 +94,7 @@ class Device:
         self.downloads: list[str] = []
         self.rollbacks: list[str] = []
         self.fail_tar = False
+        self.empty_tar = False
         self.fail_untar = False
         self.install_noop: set[str] = set()
         self.offline = False
@@ -162,7 +165,11 @@ class Device:
         if argv[0] == "tar" and argv[1] == "czf":
             if self.fail_tar:
                 return 2, "tar: No space left on device\n"
-            Path(argv[2]).write_text("tar", encoding="utf-8")
+            with tarfile.open(argv[2], "w:gz") as archive:
+                for member in argv[argv.index("-C") + 2:]:
+                    path = Path(member) if Path(member).is_absolute() else Path("/") / member
+                    if not self.empty_tar and (path.exists() or path.is_symlink()):
+                        archive.add(path, arcname=fu.member_name(member))
             return 0, ""
         if argv[0] == "tar" and argv[1] == "xzf":
             if self.fail_untar:
@@ -316,6 +323,55 @@ class FleetTests(unittest.TestCase):
         kept.unlink()
         with self.assertRaises(SystemExit):
             fu.load_state(environment)
+
+    # ---- the copy made before an update ----------------------------------------------------------------------------------------------------------------
+    def test_the_copy_holds_what_the_update_replaces(self) -> None:
+        program = self.device.root / "datalake"
+        (program / "src").mkdir()
+        (program / "src" / "app.py").write_text("old", encoding="utf-8")
+        environment = self.planned()
+        self.assertEqual(self.go(environment, {"datalake"}), 0)
+        with tarfile.open(self.row(environment, "datalake")["backup"]) as archive:
+            held = set(archive.getnames())
+        for path in (program / "src" / "app.py", program / "hydra-umc.project.json", self.device.units / "hydra-umc-datalake.service"):
+            self.assertIn(fu.member_name(str(path)), held)
+
+    def test_an_empty_copy_stops_the_update_before_anything_is_replaced(self) -> None:
+        self.device.empty_tar = True
+        environment = self.planned()
+        self.assertEqual(self.go(environment, {"datalake"}), fu.EXIT_FAILED)
+        row = self.row(environment, "datalake")
+        self.assertEqual((row["state"], row["error"]), ("failed", "backup_empty"))
+        self.assertIn("nothing was changed", row["detail"])
+        self.assertNotIn("backup", row)
+        self.assertFalse([c for c in self.device.calls if c[0] == "bash" or c[:2] == ["tar", "xzf"]])
+
+    def test_a_program_that_is_a_link_is_never_copied_as_a_link(self) -> None:
+        program = self.device.root / "datalake"
+        real = self.device.base / "real-datalake"
+        program.rename(real)
+        try:
+            os.symlink(real, program, target_is_directory=True)
+        except OSError:
+            self.skipTest("this system does not let the test make a link")
+        environment = self.device.env()
+        with self.assertRaises(fu.StepFailed) as failure:
+            fu.backup(environment, {"name": "datalake", "unit": "hydra-umc-datalake.service"})
+        self.assertEqual(failure.exception.code, "backup_is_link")
+        self.assertFalse([c for c in self.device.calls if c[0] == "tar"])
+
+    def test_a_copy_the_account_cannot_read_is_listed_as_root_or_the_update_stops(self) -> None:
+        environment = self.device.env()
+        archive = self.device.backups / "datalake.bak.tgz"
+        wanted = [fu.member_name(str(self.device.root / "datalake" / "hydra-umc.project.json"))]
+        listing = {"status": 0, "text": wanted[0] + "\n"}
+        environment.sh = lambda argv, timeout=0, on_line=None: (listing["status"], listing["text"])
+        with mock.patch.object(fu.tarfile, "open", side_effect=PermissionError("denied")):
+            fu.check_copy(environment, "datalake", archive, wanted)
+            listing["status"] = 1
+            with self.assertRaises(fu.StepFailed) as failure:
+                fu.check_copy(environment, "datalake", archive, wanted)
+        self.assertEqual(failure.exception.code, "backup_unchecked")
 
     # ---- the plan -------------------------------------------------------------------------------------------------------------------------------------
     def test_the_plan_sets_the_installed_against_the_newest_and_writes_nothing_else(self) -> None:
@@ -963,7 +1019,11 @@ class FleetTests(unittest.TestCase):
         environment = self.planned()
         planner = self.row(environment, "semantic-planner")
         planner.update(state="interrupted", backup=str(self.device.backups / "semantic-planner.bak.tgz"), unitFilesBefore={})
-        (self.device.backups / "semantic-planner.bak.tgz").write_text("good copy", encoding="utf-8")
+        kept = self.device.backups / "semantic-planner.bak.tgz"
+        with tarfile.open(kept, "w:gz") as archive:
+            program = self.device.root / "semantic-planner" / "hydra-umc.project.json"
+            archive.add(program, arcname=fu.member_name(str(program)))
+        good_copy = kept.read_bytes()
         environment.save()
         environment.state["state"] = "interrupted"
         environment.save()
@@ -972,7 +1032,7 @@ class FleetTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(fu.main(["resume", "--state", str(environment.state_path), "--only", "semantic-planner", "--yes"], environment), 0)
         self.assertEqual(len([c for c in self.device.calls if c[:2] == ["tar", "czf"]]), before)
-        self.assertEqual((self.device.backups / "semantic-planner.bak.tgz").read_text(encoding="utf-8"), "good copy")
+        self.assertEqual(kept.read_bytes(), good_copy)
 
     def test_every_command_the_tool_passes_to_sudo_is_a_line_of_the_rule_and_the_rule_has_no_wildcard(self) -> None:
         self.device.fail_install.add("semantic-planner")

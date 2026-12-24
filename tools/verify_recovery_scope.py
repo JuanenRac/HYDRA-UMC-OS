@@ -116,6 +116,28 @@ def check_scope_and_members() -> None:
         expect(scope.member_problem(bad) is not None, f"{bad} must be refused")
 
 
+def check_linked_program() -> None:
+    """A program that runs from its link keeps its data under `.components`: the scope names the real folder, or tar would keep only a link."""
+    scope = load_scope()
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder)
+        state = base / "opt/hydra-umc/.components/server/state/data"
+        release = base / "opt/hydra-umc/.components/server/releases/1.0.0-1"
+        state.mkdir(parents=True)
+        release.mkdir(parents=True)
+        (state / "users.json").write_text("{}", encoding="utf-8")
+        try:
+            os.symlink(state, release / "data", target_is_directory=True)
+            os.symlink(release, base / "opt/hydra-umc/server", target_is_directory=True)
+        except OSError:
+            print("RECOVERY_SCOPE=SKIPPED the linked program needs links")
+            return
+        paths = scope.top_level_paths(base)
+        expect(paths == ["opt/hydra-umc/.components/server/state/data"], f"the real data folder of a linked program must be named, got {paths}")
+        expect(scope.member_problem("opt/hydra-umc/.components/server/state/data/users.json") is None, "the restore must accept that data")
+        expect(scope.member_problem("opt/hydra-umc/.components/server/releases/1.0.0-1/app.js") is not None, "a release is not part of the state")
+
+
 def run(*arguments: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run([shutil.which("bash") or "bash", SCRIPT.as_posix(), *arguments], capture_output=True, text=True, env={**os.environ, **env}, check=False)
 
@@ -186,6 +208,7 @@ def check_script() -> None:
 
 def main() -> int:
     check_scope_and_members()
+    check_linked_program()
     check_script()
     if failures:
         for message in failures:

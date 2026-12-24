@@ -42,6 +42,7 @@ ALLOWED_MEMBER = re.compile(
     r"etc/hydra-umc(?:-[A-Za-z0-9._-]+)?"
     r"|var/lib/hydra-umc(?:-[A-Za-z0-9._-]+)?"
     r"|opt/hydra-umc/[A-Za-z0-9._-]+/data"
+    r"|opt/hydra-umc/\.components/[A-Za-z0-9._-]+/state/data"
     r"|etc/systemd/system/hydra-umc-[A-Za-z0-9._-]+\.service(?:\.d)?"
     r"|etc/polkit-1/rules\.d/[A-Za-z0-9._-]*hydra-umc[A-Za-z0-9._-]*\.rules"
     r")(?:/.*)?$"
@@ -67,6 +68,14 @@ def top_level_paths(root: Path) -> list[str]:
                     "etc/systemd/system/hydra-umc-*.service", "etc/systemd/system/hydra-umc-*.service.d", "etc/polkit-1/rules.d/*hydra-umc*.rules"):
         for path in sorted(root.glob(pattern)):
             relative = path.relative_to(root).as_posix()
+            if pattern == "opt/hydra-umc/*/data" and path.is_dir() and path.resolve() != root.resolve() / relative:
+                # a program that runs from its link keeps its data elsewhere: tar would keep the link and nothing of the data, so the real folder is named
+                try:
+                    relative = path.resolve().relative_to(root.resolve()).as_posix()
+                except ValueError:
+                    pass
+                if not ALLOWED_MEMBER.match(relative):
+                    raise ValueError(f"the data of {path} is in {path.resolve()}, outside the recovery scope: it would not be saved")
             if (path.exists() or path.is_symlink()) and ALLOWED_MEMBER.match(relative) and relative not in found:
                 found.append(relative)
     return found
