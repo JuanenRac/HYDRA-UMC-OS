@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.2] - Safer update copies and recovery backup
+
 ### Added
 
 - **More tests for the branches of the provisioning scripts:** the Wi-Fi set-up (AP password rules, the credentials file, the wait for the association, the join attempt and its tracker, the web form over a loopback socket, the serving loop, the environment switches and `main`) is run against a fake NetworkManager, and the CM5 preflight and the list of CM5 projects are run on temporary folders. The workflow of the coverage floor runs the two new test files; the floors are unchanged.
