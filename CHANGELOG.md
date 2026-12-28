@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- README (eight languages): the deployment row says the published `.deb` package is used for real, and that an image built with HYDRA-UMC-OS-REBUILDER has not been used.
+
 ## [0.7.2] - Safer update copies and recovery backup
 
 ### Added

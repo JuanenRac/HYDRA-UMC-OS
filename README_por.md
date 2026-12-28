@@ -58,7 +58,7 @@ Cada linha é uma parte deste repositório e a luz diz até onde chega hoje. É 
 | Hardware real | 🟡 | Executado numa bancada de ensaio: a verificação de honestidade deste README diz que partes correram em hardware real |
 | Integração | 🟡 | As suas mensagens e rotas são verificadas contra os contratos partilhados do SDK; ainda não funcionou em conjunto com o equipamento real |
 | Segurança | 🟠 | Existem algumas proteções (um token, limites ao que aceita) mas nem todas estão cobertas por testes; ninguém fora do projeto as reviu |
-| Implantação | 🟠 | Publicado como release; instalá-lo numa máquina limpa está documentado mas não registado |
+| Implantação | 🟠 | O pacote .deb publicado é usado de verdade; uma imagem gerada com o HYDRA-UMC-OS-REBUILDER não foi usada |
 | Operação | 🟠 | Escreve registos; ainda não tem ponto de métricas nem de saúde |
 | Documentação | 🟢 | README em oito idiomas, verificado contra o manifesto a cada alteração |
 
