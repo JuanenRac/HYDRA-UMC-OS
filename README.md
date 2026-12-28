@@ -58,7 +58,7 @@ Each line is one part of this repository and the light says how far it is today.
 | Real hardware | 🟡 | Run on a bench setup: the honesty check of this README says which parts ran on real hardware |
 | Integration | 🟡 | Its messages and routes are checked against the shared contracts of the SDK; it has not run together with the real equipment |
 | Security | 🟠 | Some protections exist (a token, limits on what it accepts) but they are not all covered by tests; nobody outside the project has reviewed them |
-| Deployment | 🟠 | Published as a release; installing it on a clean machine is documented but not recorded |
+| Deployment | 🟠 | The published .deb package is used for real by the maintainer; an image built with HYDRA-UMC-OS-REBUILDER has not been used |
 | Operation | 🟠 | It writes logs; it has no metrics or health endpoint yet |
 | Documentation | 🟢 | README in eight languages, checked against the manifest on every change |
 
