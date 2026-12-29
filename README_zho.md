@@ -86,6 +86,16 @@ Raspberry Pi 内核、systemd、NetworkManager、libcamera 或供应商 SDK。
   <img src="images/architecture.svg" alt="HYDRA-UMC-OS architecture" width="100%">
 </p>
 
+## 🖼️ 屏幕截图
+
+在测试台上使用虚构的示例数据截取，背后没有真实的安装。
+
+<p align="center">
+  <img src="images/screenshots/splash.png" alt="Kiosk 启动画面" width="100%">
+</p>
+
+<p align="center"><em>`splash.html` 是服务器启动时 kiosk 显示的页面，在浏览器中渲染，动画图片按安装程序的方式放在旁边。</em></p>
+
 ## 🚀 快速开始
 
 代理测试只需要 Python 3.11 或更高版本；镜像本身由 `HYDRA-UMC-OS-REBUILDER` 构建。
@@ -132,7 +142,7 @@ HYDRA-UMC-OS/
 ├── provisioning/              CM5 的安装程序 (每个服务一个，由安装程序表生成，需要编译或下载的部分由构建钩子完成)、首次启动、诊断、恢复、设置的备份与还原、防火墙、MQTT 的 TLS、展台与启动画面、polkit 规则以及安装检查。
 ├── tools/                     打包与发布工具 (`build_deb.py`、`package_component.py`)、配置脚本的 `verify_*.py` 检查以及共享的 CI 检查。
 ├── .github/                   CI 工作流和 Issue 模板
-├── images/                    横幅和 README 的图片
+├── images/                    README 横幅和截图
 ├── CHANGELOG.md               每个版本的变更
 ├── build-test.sh              不修改内容的构建检查
 ├── build.sh                   构建并检查；从不改变版本

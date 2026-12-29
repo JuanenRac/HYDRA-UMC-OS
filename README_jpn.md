@@ -86,6 +86,16 @@ Raspberry Pi カーネル、systemd、NetworkManager、libcamera、またはベ�
   <img src="images/architecture.svg" alt="HYDRA-UMC-OS architecture" width="100%">
 </p>
 
+## 🖼️ スクリーンショット
+
+テストベンチで架空のサンプルデータを使って撮影したもので、実際の設備は接続されていません。
+
+<p align="center">
+  <img src="images/screenshots/splash.png" alt="キオスクの起動画面" width="100%">
+</p>
+
+<p align="center"><em>`splash.html` はサーバー起動中にキオスクが表示するページで、インストーラーが配置するとおり、アニメーション画像を横に置いてブラウザで描画したものです。</em></p>
+
 ## 🚀 クイックスタート
 
 エージェントのテストに必要なのは Python 3.11 以上だけです。イメージ自体は `HYDRA-UMC-OS-REBUILDER` が作ります。
@@ -132,7 +142,7 @@ HYDRA-UMC-OS/
 ├── provisioning/              CM5 のインストーラー (サービスごとに1つ。インストーラーの表から生成され、コンパイルやダウンロードが必要なものにはビルドフック付き)、初回起動、診断、復旧、設定のバックアップと復元、ファイアウォール、MQTT 用 TLS、キオスクとスプラッシュ画面、polkit ルール、インストールの検査。
 ├── tools/                     パッケージとリリースのツール (`build_deb.py`、`package_component.py`)、プロビジョニングスクリプトの `verify_*.py` 検査、共有の CI 検査。
 ├── .github/                   CI ワークフローと Issue テンプレート
-├── images/                    バナーと README の図
+├── images/                    README のバナーとスクリーンショット
 ├── CHANGELOG.md               各バージョンの変更点
 ├── build-test.sh              変更を伴わないビルド確認
 ├── build.sh                   ビルドと検査。バージョンは変更しない

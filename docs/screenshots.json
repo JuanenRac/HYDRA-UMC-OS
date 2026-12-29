@@ -1,0 +1,27 @@
+{
+  "screens": [
+    {
+      "file": "splash.png",
+      "alt": {
+        "en": "Kiosk start screen",
+        "es": "Pantalla de arranque del kiosco",
+        "fr": "Écran de démarrage du kiosque",
+        "it": "Schermata di avvio del chiosco",
+        "de": "Startbildschirm des Kiosks",
+        "zh": "Kiosk 启动画面",
+        "ja": "キオスクの起動画面",
+        "pt": "Ecrã de arranque do quiosque"
+      },
+      "caption": {
+        "en": "`splash.html`, the page the kiosk shows while the server starts, drawn in a browser with its animated picture beside it, as the installer leaves it.",
+        "es": "`splash.html`, la página que muestra el kiosco mientras arranca el servidor, dibujada en un navegador con su imagen animada al lado, como la deja el instalador.",
+        "fr": "`splash.html`, la page affichée par le kiosque pendant le démarrage du serveur, rendue dans un navigateur avec son image animée à côté, comme l'installateur la laisse.",
+        "it": "`splash.html`, la pagina che il chiosco mostra mentre si avvia il server, disegnata in un browser con l'immagine animata accanto, come la lascia l'installatore.",
+        "de": "`splash.html`, die Seite, die der Kiosk beim Start des Servers zeigt, in einem Browser dargestellt, mit dem animierten Bild daneben, wie es das Installationsprogramm ablegt.",
+        "zh": "`splash.html` 是服务器启动时 kiosk 显示的页面，在浏览器中渲染，动画图片按安装程序的方式放在旁边。",
+        "ja": "`splash.html` はサーバー起動中にキオスクが表示するページで、インストーラーが配置するとおり、アニメーション画像を横に置いてブラウザで描画したものです。",
+        "pt": "`splash.html`, a página que o quiosque mostra enquanto o servidor arranca, desenhada num navegador com a imagem animada ao lado, como o instalador a deixa."
+      }
+    }
+  ]
+}
