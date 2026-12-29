@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- A picture of the kiosk start screen in the README, in the eight languages.
+
 - READMEs: the safety note says which real machines motion commands have moved (a 3D printer and a pick and place machine, not a CNC or a laser).
 
 - README (eight languages): the deployment row says the published `.deb` package is used for real, and that an image built with HYDRA-UMC-OS-REBUILDER has not been used.
