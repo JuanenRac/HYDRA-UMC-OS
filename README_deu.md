@@ -86,6 +86,16 @@ visuelles Branding und koordinierte Updates für HYDRA-UMC-Komponenten.
   <img src="images/architecture.svg" alt="HYDRA-UMC-OS architecture" width="100%">
 </p>
 
+## 🖼️ Screenshots
+
+Aufgenommen auf einem Prüfstand mit erfundenen Beispieldaten und ohne eine echte Anlage dahinter.
+
+<p align="center">
+  <img src="images/screenshots/splash.png" alt="Startbildschirm des Kiosks" width="100%">
+</p>
+
+<p align="center"><em>`splash.html`, die Seite, die der Kiosk beim Start des Servers zeigt, in einem Browser dargestellt, mit dem animierten Bild daneben, wie es das Installationsprogramm ablegt.</em></p>
+
 ## 🚀 Schnellstart
 
 Die Agent-Tests brauchen nur Python 3.11 oder neuer; das Image selbst baut `HYDRA-UMC-OS-REBUILDER`.
@@ -132,7 +142,7 @@ HYDRA-UMC-OS/
 ├── provisioning/              Installer der CM5 (einer je Dienst, aus der Tabelle der Installer erzeugt, mit einem Build-Hook für alles, was kompiliert oder geladen werden muss), Erststart, Diagnose, Wiederherstellung, Sicherung und Rücksicherung der Einstellungen, Firewall, TLS für MQTT, Kiosk und Startbildschirm, polkit-Regeln und die Prüfungen einer Installation.
 ├── tools/                     Paket- und Release-Werkzeuge (`build_deb.py`, `package_component.py`), die `verify_*.py`-Prüfungen der Bereitstellungsskripte und die gemeinsamen CI-Prüfungen.
 ├── .github/                   CI-Workflow und Issue-Vorlagen
-├── images/                    Banner und Bilder der README
+├── images/                    README-Banner und Screenshots
 ├── CHANGELOG.md               was sich in jeder Version geändert hat
 ├── build-test.sh              Build-Prüfung ohne Änderungen
 ├── build.sh                   baut und prüft; ändert nie die Version

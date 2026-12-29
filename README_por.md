@@ -82,6 +82,16 @@ O **HYDRA-UMC-OS** é a camada de plataforma de um nó CM5: configuração, cicl
   <img src="images/architecture.svg" alt="HYDRA-UMC-OS architecture" width="100%">
 </p>
 
+## 🖼️ Capturas de ecrã
+
+Capturadas numa bancada de testes com dados de exemplo inventados e sem qualquer instalação real por trás.
+
+<p align="center">
+  <img src="images/screenshots/splash.png" alt="Ecrã de arranque do quiosque" width="100%">
+</p>
+
+<p align="center"><em>`splash.html`, a página que o quiosque mostra enquanto o servidor arranca, desenhada num navegador com a imagem animada ao lado, como o instalador a deixa.</em></p>
+
 ## 🚀 Início rápido
 
 Os testes do agente só precisam de Python 3.11 ou superior; a imagem em si é construída pelo `HYDRA-UMC-OS-REBUILDER`.
@@ -126,7 +136,7 @@ HYDRA-UMC-OS/
 ├── provisioning/              Instaladores da CM5 (um por serviço, gerados a partir da tabela de instaladores, com um gancho de compilação para o que tem de ser compilado ou descarregado), primeiro arranque, diagnóstico, recuperação, cópia e restauro das definições, firewall, TLS para MQTT, quiosque e ecrã de arranque, regras do polkit e as verificações de uma instalação.
 ├── tools/                     Ferramentas de pacote e de lançamento (`build_deb.py`, `package_component.py`), as verificações `verify_*.py` dos scripts de aprovisionamento e as verificações de CI partilhadas.
 ├── .github/                   fluxo de CI e modelos de problemas
-├── images/                    faixa e imagens do README
+├── images/                    Banner e capturas do README
 ├── CHANGELOG.md               o que mudou em cada versão
 ├── build-test.sh              verificação de compilação sem alterações
 ├── build.sh                   compila e verifica; nunca muda a versão
