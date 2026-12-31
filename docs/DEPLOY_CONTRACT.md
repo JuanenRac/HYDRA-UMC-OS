@@ -16,7 +16,7 @@ An installer that follows contract 1:
 
 | Step | What happens |
 | --- | --- |
-| `deploy_begin` | The program that is installed now (everything in the target except the folders that hold state) is kept as a numbered release in `/opt/hydra-umc/.releases/<component>/releases/`, unless an identical one is already kept. Nothing in the target changes. If the copy cannot be made the installer stops before it installs anything. |
+| `deploy_begin` | The program that is installed now (everything in the target except the folders that hold state) is kept as a numbered release in `/opt/hydra-umc/.releases/<component>/releases/`, unless an identical one is already kept. Nothing in the target changes. If the copy cannot be made the installer stops before it installs anything. When an earlier installation was cut before `deploy_finish`, its copy is kept as the way back and is not replaced; `rollback` puts it back. |
 | `deploy_finish` | The new program is kept as the current release. The same program as before: nothing else happens (`unchanged`). The unit is not running: it is left alone (`installed`; the operator enables it after review, as the installers say). The unit runs: `systemctl try-restart <unit>`, then the health route of the registry is polled (`http://127.0.0.1:<port><health_path>` from `provisioning/ports.yaml`, a 2xx on this machine; without a route, the unit has to be active) until it answers or `healthTimeoutS` passes. |
 | It does not hold | The earlier program is put back in the target, the unit is restarted on it, and the installer ends with status 3. A first installation has nothing to go back to: it stays, and the status is 3 as well. |
 

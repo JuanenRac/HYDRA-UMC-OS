@@ -224,11 +224,15 @@ def begin(root: Path, name: str, target: Path, *, state_dirs: tuple[str, ...] = 
     With `units` the unit files and drop-in folders of those units (in `unit_dir`, /etc/systemd/system by default) are kept too: the installer changes them outside the target,
     and a program that is put back with a unit that no longer fits it does not start."""
     component = dr.Component(root, name)
+    state = component.state()
+    if cut_install(component, state):
+        # The installation before this one never reached `settle`: what is in the target may be half of it, and the copy made before it
+        # (program and units) is still the one to go back to. Keeping the target now would replace that copy with the broken tree.
+        return state
     if units:
         snapshot_units(unit_dir or Path(DEFAULT_UNIT_DIR), units, component.base / UNITS_FOLDER / PENDING_UNITS)
     else:
         shutil.rmtree(component.base / UNITS_FOLDER / PENDING_UNITS, ignore_errors=True)
-    state = component.state()
     entries = payload(target, state_dirs)
     if not entries:
         state["pending"] = None
@@ -241,6 +245,15 @@ def begin(root: Path, name: str, target: Path, *, state_dirs: tuple[str, ...] = 
             state["pending"] = keep_copy(component, target, state_dirs, digest, tree_version(target))
     component.write_state(state)
     return state
+
+
+def cut_install(component: Any, state: dict[str, Any]) -> dict[str, Any] | None:
+    """The copy kept for an installation that never finished (a cut, a failed step), when it is still there."""
+    pending = state.get("pending")
+    if not isinstance(pending, dict):
+        return None
+    path = component.release_path(pending)
+    return pending if path and path.is_dir() else None
 
 
 def promote_units(component: Any, release: str) -> None:
@@ -370,6 +383,9 @@ def rollback(root: Path, name: str, *, unit: str | None = None, health_url: str 
     component = dr.Component(root, name)
     state = component.state()
     previous = state["previous"]
+    unfinished = cut_install(component, state)
+    if unfinished:
+        previous = unfinished  # an installation was cut: what was installed before it is what there is to go back to
     path = component.release_path(previous)
     if not previous or previous.get("mode") != "tree" or not path or not path.is_dir() or not isinstance(previous.get("target"), str):
         raise DeployError(f"refused: {name} has no earlier installed program to go back to")
@@ -377,10 +393,13 @@ def rollback(root: Path, name: str, *, unit: str | None = None, health_url: str 
     restore(path, target, state_dirs)
     current_entry = state["current"] if isinstance(state.get("current"), dict) else None
     kept_units = component.base / UNITS_FOLDER / f"before-{current_entry['release']}" if current_entry and isinstance(current_entry.get("release"), str) else None
+    if unfinished:
+        kept_units = component.base / UNITS_FOLDER / PENDING_UNITS
     if kept_units is not None and kept_units.is_dir():
         put_back_units(kept_units, settings, {"component": name, "version": str(previous.get("version", "")), "release": str(path), "root": str(root), "unit": unit or "", "target": str(target)})
     history = [*state["history"], {"event": "rollback", "version": previous.get("version"), "at": dr.now_text()}][-dr.HISTORY_LIMIT:]
-    component.write_state({"current": previous, "previous": state["current"], "history": history, "pending": None})
+    before = state["previous"] if unfinished else state["current"]
+    component.write_state({"current": previous, "previous": before, "history": history, "pending": None})
     if unit and is_active(unit) and settings["restartOnDeploy"]:
         values = {"component": name, "version": str(previous.get("version", "")), "release": str(path), "root": str(root), "unit": unit, "target": str(target)}
         if not (dr.run_command(settings["restartCommand"] or DEFAULT_RESTART, values)

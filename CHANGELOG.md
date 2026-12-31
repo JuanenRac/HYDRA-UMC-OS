@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **An installation that was cut keeps the good copy:** running it again no longer replaces that copy with the half-installed program, and `rollback` puts it back instead of saying there is nothing to go back to.
 - **A retry that only fails to download no longer restores an old copy** left by an earlier attempt over a program that was fine.
 - **Going back after a failed fleet update keeps the data:** `data`, `models` and `workspace` stay as the program left them instead of returning to the copy (`keepStateOnRollback`); write the sudo rule again with `make_fleet_sudoers.py`.
 - **A new installation of the industrial gateway makes its broker certificates:** the script that makes them was run without permission to execute, and a second run started the stack without them.
