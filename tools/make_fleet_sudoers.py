@@ -50,6 +50,8 @@ def commands(installers: list[dict], workspace: str, root: str, backups: str, un
             ["rm", "-rf", f"{unit_dir}/{unit}.d", f"{root}/{name}.tmp"],
             ["rm", "-rf", f"{root}/{name}.failed"],
             ["mv", f"{root}/{name}", f"{root}/{name}.failed"],
+            *[["rm", "-rf", f"{root}/{name}/{folder}"] for folder in fu.STATE_FOLDERS],
+            *[["mv", f"{root}/{name}.failed/{folder}", f"{root}/{name}/{folder}"] for folder in fu.STATE_FOLDERS],
             ["systemctl", "restart", unit],
             ["journalctl", "-u", unit, "-n", "40", "--no-pager", "--since", "-2min"],
             ["bash", f"{base}/HYDRA-UMC-OS/provisioning/install_{svc['script']}.sh", "--apply"],
