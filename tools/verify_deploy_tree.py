@@ -235,6 +235,18 @@ class TreeTests(unittest.TestCase):
         again = dt.rollback(self.root, "server", settings=self.settings, sleep=lambda _s: None, is_active=lambda _u: False)
         self.assertEqual(again["current"]["version"], "0.1.1")
 
+    def test_a_cut_installation_keeps_the_good_copy_and_can_be_undone(self) -> None:
+        self.program("1.0.0")
+        releases = Path(self.tmp.name) / "releases-of-the-cut"
+        target = releases.with_name("cut-target")
+        target.mkdir()
+        (target / "app.py").write_text("good", encoding="utf-8")
+        dt.begin(releases, "server", target)
+        (target / "app.py").write_text("half", encoding="utf-8")  # the installer stopped here
+        dt.begin(releases, "server", target)  # and was run again, and stopped again
+        dt.rollback(releases, "server", settings=dt.load_settings(releases))
+        self.assertEqual((target / "app.py").read_text(encoding="utf-8"), "good")
+
     def test_rollback_with_nothing_before_is_refused(self) -> None:
         self.running = False
         self.deploy("0.1.0")
