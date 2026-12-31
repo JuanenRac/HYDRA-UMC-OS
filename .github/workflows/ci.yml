@@ -89,7 +89,7 @@ jobs:
         # CM5 or a developer's own workstation.
         if: ${{ hashFiles('provisioning/verify_install_and_recovery.sh') != '' }}
         shell: bash
-        run: sudo bash provisioning/verify_install_and_recovery.sh
+        run: sudo HYDRA_UMC_DISPOSABLE_MACHINE=yes bash provisioning/verify_install_and_recovery.sh
       - name: Test HYDRA-UMC-OS agent deployment contract
         if: ${{ hashFiles('agent/tests/test_agent.py') != '' }}
         env:

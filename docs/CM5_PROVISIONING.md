@@ -115,7 +115,7 @@ change. Do not enable movement, MCU, CAN, or URTC control during first boot.
 If a service fails, disable it with `systemctl disable --now hydra-umc-agent`
 and recover through the local console.
 
-`cm5_recovery.sh backup` saves what is installed, not a fixed list: the configuration and state folders (`/etc/hydra-umc*`, `/var/lib/hydra-umc*`), the `data` folder of every program in `/opt/hydra-umc`, the units `hydra-umc-*.service` and the polkit rules of HYDRA-UMC. SQLite databases are copied with the SQLite backup API (a consistent copy, even while a service writes), never as the live file. `restore` refuses an archive with a path outside that scope, stops every running `hydra-umc-*` service and removes stale `-wal`/`-shm` files before it extracts.
+`cm5_recovery.sh backup` saves what is installed, not a fixed list: the configuration and state folders (`/etc/hydra-umc*`, `/var/lib/hydra-umc*`), the `data` folder of every program in `/opt/hydra-umc`, the units `hydra-umc-*.service` and the polkit rules of HYDRA-UMC. SQLite databases are copied with the SQLite backup API (a consistent copy, even while a service writes), never as the live file. `restore` refuses an archive with a path outside that scope, stops every running `hydra-umc-*` service and removes stale `-wal`/`-shm` files before it extracts. A restored database keeps the owner it had. If a database is damaged, the backup still holds the others and the damaged file as it is, and ends with `CM5_RECOVERY=PARTIAL` (exit 3).
 
 For the public staged installation order of all CM5-capable ecosystem
 repositories, read [CM5 ecosystem deployment](CM5_ECOSYSTEM_DEPLOYMENT.md).

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -111,7 +112,7 @@ def live_db_files(root: Path) -> list[str]:
     return names
 
 
-def snapshot(root: Path, stage: Path) -> list[str]:
+def snapshot(root: Path, stage: Path, damaged: list[str] | None = None) -> list[str]:
     copied: list[str] = []
     for database in databases(root):
         relative = database.relative_to(root)
@@ -121,9 +122,21 @@ def snapshot(root: Path, stage: Path) -> list[str]:
         destination = sqlite3.connect(str(target))
         try:
             source.backup(destination)
+        except sqlite3.Error as error:
+            if damaged is None:
+                raise
+            damaged.append(f"{relative.as_posix()} ({error})")
         finally:
             destination.close()
             source.close()
+        if damaged and damaged[-1].startswith(f"{relative.as_posix()} ("):
+            target.unlink(missing_ok=True)  # no half copy: the file itself goes into the archive instead
+            continue
+        try:
+            info = database.stat()
+            os.chown(target, info.st_uid, info.st_gid)  # the archive keeps the owner, so the service can still write after a restore
+        except (OSError, AttributeError):  # not root (tests), or a system without owners
+            pass
         try:
             target.chmod(database.stat().st_mode & 0o777)
         except OSError:
@@ -148,8 +161,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.stage is None:
             print("snapshot needs --stage DIR", file=sys.stderr)
             return 2
-        for name in snapshot(args.root, args.stage):
+        damaged: list[str] = []
+        for name in snapshot(args.root, args.stage, damaged):
             print(name)
+        for entry in damaged:
+            print(f"damaged database, kept as the file it is: {entry}", file=sys.stderr)
+        if damaged:
+            return 3
     else:
         members = [line.rstrip("\n") for line in sys.stdin if line.strip()]
         if args.command == "check-members":

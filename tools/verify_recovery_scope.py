@@ -206,10 +206,40 @@ def check_script() -> None:
                 pass
 
 
+def check_damaged_and_guard() -> None:
+    scope = load_scope()
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        root, stage = base / "root", base / "stage"
+        folder = root / "var" / "lib" / "hydra-umc"
+        folder.mkdir(parents=True)
+        good = sqlite3.connect(folder / "good.db")
+        good.execute("create table t (v)")
+        good.commit()
+        good.close()
+        (folder / "bad.db").write_bytes(b"SQLite format 3\x00" + b"not a database at all " * 200)
+        damaged: list[str] = []
+        copied = scope.snapshot(root, stage, damaged)
+        expect(copied == ["var/lib/hydra-umc/good.db"], f"the healthy database is copied next to a damaged one: {copied}")
+        expect(len(damaged) == 1 and damaged[0].startswith("var/lib/hydra-umc/bad.db ("), f"the damaged database is named: {damaged}")
+        expect(not (stage / "var" / "lib" / "hydra-umc" / "bad.db").exists(), "no half copy of the damaged database")
+    script = (Path(__file__).resolve().parent.parent / "provisioning" / "verify_install_and_recovery.sh").read_text(encoding="utf-8")
+    bash = shutil.which("bash")
+    if bash and "# --- disposable machine guard begin" in script:
+        # only the guard is run, never the script: it deletes real folders
+        guard = script.split("# --- disposable machine guard begin")[1].split("# --- disposable machine guard end")[0]
+        env = {key: value for key, value in os.environ.items() if key != "HYDRA_UMC_DISPOSABLE_MACHINE"}
+        answer = subprocess.run([bash, "-c", guard + "\necho PASSED-THE-GUARD\n"], capture_output=True, text=True, env=env, check=False)
+        expect(answer.returncode == 2 and "PASSED-THE-GUARD" not in answer.stdout, "without the throwaway-machine switch the script refuses")
+    else:
+        expect(not bash, "the script that wipes folders has a guard")
+
+
 def main() -> int:
     check_scope_and_members()
     check_linked_program()
     check_script()
+    check_damaged_and_guard()
     if failures:
         for message in failures:
             print(f"RECOVERY_SCOPE=FAIL {message}", file=sys.stderr)
