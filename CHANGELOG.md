@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The README files in the eight languages state the current number of automated tests, 266.
+
 ### Fixed
 
 - **The installer of the safety zones brings `python3-can`:** without it a service with `--can-estop-config` could not start. A failure to install it is a warning.
