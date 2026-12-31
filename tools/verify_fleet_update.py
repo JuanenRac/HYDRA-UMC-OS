@@ -490,6 +490,25 @@ class FleetTests(unittest.TestCase):
         self.assertIn("SAFETY_ZONES=REFUSED", datalake["detail"])
         self.assertEqual(json.loads((self.device.root / "datalake" / "hydra-umc.project.json").read_text())["version"], "0.1.0")
 
+    def test_going_back_keeps_what_the_program_saved(self) -> None:
+        saved = self.device.root / "datalake" / "data" / "store.db"
+        saved.parent.mkdir(parents=True)
+        saved.write_text("written after the copy", encoding="utf-8")
+        self.device.fail_install.add("datalake")
+        environment = self.planned()
+        self.assertEqual(self.go(environment), fu.EXIT_FAILED)
+        self.assertEqual(self.row(environment, "datalake")["state"], "rolled_back")
+        self.assertEqual(saved.read_text(encoding="utf-8"), "written after the copy")
+
+    def test_a_retry_that_changes_nothing_restores_nothing(self) -> None:
+        self.device.bad_commit.add("HYDRA-UMC-DATALAKE")
+        environment = self.planned()
+        environment.state = fu.load_state(environment)
+        self.row(environment, "datalake").update(state="failed", backup=str(self.device.backups / "datalake.bak.tgz"))
+        environment.save()
+        self.assertEqual(self.go(environment, {"datalake"}), fu.EXIT_FAILED)
+        self.assertFalse([c for c in self.device.calls if c[0] == "mv" or c[:2] == ["tar", "xzf"]])
+
     def test_a_restore_that_fails_is_not_reported_as_rolled_back(self) -> None:
         self.device.fail_install.add("datalake")
         self.device.fail_untar = True

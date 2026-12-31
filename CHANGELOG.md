@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A retry that only fails to download no longer restores an old copy** left by an earlier attempt over a program that was fine.
+- **Going back after a failed fleet update keeps the data:** `data`, `models` and `workspace` stay as the program left them instead of returning to the copy (`keepStateOnRollback`); write the sudo rule again with `make_fleet_sudoers.py`.
+- **A new installation of the industrial gateway makes its broker certificates:** the script that makes them was run without permission to execute, and a second run started the stack without them.
+
 ### Changed
 
 - The SDK is pinned to its release 0.8.0.2: every reference to HYDRA-UMC-SDK in this repository names the tag v0.8.0.2.

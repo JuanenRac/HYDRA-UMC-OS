@@ -128,5 +128,37 @@ class MoveBlockTests(unittest.TestCase):
         self.assertFalse((self.root / "etc" / "gateway.env").exists())
 
 
+@unittest.skipUnless(BASH, "bash is needed")
+class CertificateBlockTests(unittest.TestCase):
+    """The block that makes the certificates of the broker, run with a `run` that only records what it was asked to do."""
+
+    def asked(self, new_install: bool, settings: str) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "gateway.env").write_text(settings, encoding="utf-8")
+            block = INSTALLER.read_text(encoding="utf-8").split("# --- new install tls begin")[1].split("# --- new install tls end")[0]
+            script = (f'run() {{ echo "RUN $*"; }}\nHERE=/here\nNEW_INSTALL={"true" if new_install else "false"}\n'
+                      f'GATEWAY_ENV="{posix(root / "gateway.env")}"\nHYDRA_TLS_DIR="{posix(root / "tls")}"\nunset HYDRA_UMC_NEW_INSTALL_TLS\n{block}\ntrue\n')
+            result = subprocess.run([BASH, "-c", script.replace("HYDRA_TLS_DIR_VALUE", posix(root / "tls"))], capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.replace(posix(root / "tls"), "TLS")
+
+    def test_the_script_is_run_through_bash(self) -> None:
+        self.assertIn("RUN bash /here/hydra_mqtt_tls.sh init", self.asked(True, ""))
+
+    def test_a_second_run_after_a_stopped_first_one_still_makes_them(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            block = INSTALLER.read_text(encoding="utf-8").split("# --- new install tls begin")[1].split("# --- new install tls end")[0]
+            (root / "gateway.env").write_text(f"MQTT_TLS_DIR={posix(root / 'tls')}\n", encoding="utf-8")
+            script = (f'run() {{ echo "RUN $*"; }}\nHERE=/here\nNEW_INSTALL=false\nGATEWAY_ENV="{posix(root / "gateway.env")}"\n'
+                      f'HYDRA_TLS_DIR="{posix(root / "tls")}"\n{block}\ntrue\n')
+            result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, check=False)
+            self.assertIn("RUN bash /here/hydra_mqtt_tls.sh init", result.stdout, result.stderr)
+
+    def test_an_installation_without_tls_settings_gets_no_certificates(self) -> None:
+        self.assertNotIn("RUN", self.asked(False, "GATEWAY_JWT_SECRET=x\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

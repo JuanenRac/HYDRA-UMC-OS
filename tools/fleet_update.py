@@ -71,7 +71,7 @@ STALE_SECONDS = 60
 EXIT_FAILED = 2
 EXIT_BLOCKED = 3
 DEFAULTS: dict[str, Any] = {
-    "signedTags": ["os-tools", "os-agent", "server", "studio", "orchestrator", "safety-zones", "job-dispatcher"], "requireSignedTags": True, "verifyInstallerCheckout": True, "stashLockFiles": True, "minFreeMb": 800, "minFreeMbServer": 2500, "cleanRestore": True, "workspace": "~/hydra-umc", "root": "/opt/hydra-umc",
+    "signedTags": ["os-tools", "os-agent", "server", "studio", "orchestrator", "safety-zones", "job-dispatcher"], "requireSignedTags": True, "verifyInstallerCheckout": True, "stashLockFiles": True, "minFreeMb": 800, "minFreeMbServer": 2500, "cleanRestore": True, "keepStateOnRollback": True, "workspace": "~/hydra-umc", "root": "/opt/hydra-umc",
     "backups": "/opt/hydra-umc-backups", "owner": OWNER, "usePackages": False, "includeInactive": False,
     # on by default (what this tool always did); off leaves alone every program that would be built on the device, for a device that gets signed packages from the root helper
     "buildOnDevice": True, "allowedSigners": "/etc/hydra-umc/allowed_signers", "components": "/opt/hydra-umc/.components", "python": "python3",
@@ -813,6 +813,24 @@ def uses_sdk(env: Env, name: str) -> bool:
     return False
 
 
+#: The folders of a program that hold what it wrote; going back to the earlier program does not take them back in time.
+STATE_FOLDERS = ("data", "models", "workspace")
+
+
+def keep_state(env: Env, row: dict[str, Any], name: str) -> None:
+    """Puts the state folders of the failed program over the older ones that came out of the copy."""
+    for folder in STATE_FOLDERS:
+        newest = env.root / f"{name}.failed" / folder
+        if not newest.is_dir() or newest.is_symlink():
+            continue
+        env.sh(sudo(["rm", "-rf", f"{env.root}/{name}/{folder}"]), 300)
+        code, text = env.sh(sudo(["mv", f"{env.root}/{name}.failed/{folder}", f"{env.root}/{name}/{folder}"]), 120)
+        if code != 0:
+            raise RuntimeError(f"what the program saved is in {env.root}/{name}.failed/{folder} and could not be put back (status {code}); "
+                               f"write the sudo rule again with make_fleet_sudoers.py: {text.strip()[-100:]}")
+        env.say(row, f"{name}: {folder} is kept as it was")
+
+
 def roll_back(env: Env, row: dict[str, Any], previous: str | None) -> None:
     name, unit = row["name"], row["unit"]
     env.say(row, f"{name}: putting the earlier program back")
@@ -822,6 +840,9 @@ def roll_back(env: Env, row: dict[str, Any], previous: str | None) -> None:
         # The failed tree is moved aside, not deleted, so that what it wrote can still be read.
         program = env.root / name
         if env.config.get("cleanRestore", True) and program.is_dir() and not program.is_symlink():
+            kept = [d for d in STATE_FOLDERS if env.config.get("keepStateOnRollback", True) and (env.root / f"{name}.failed" / d).is_dir()]
+            if kept:  # an earlier way back could not return them: they are the newest data there is
+                raise RuntimeError(f"{env.root}/{name}.failed still holds {', '.join(kept)} of an earlier failure; move it away by hand first")
             env.sh(sudo(["rm", "-rf", f"{env.root}/{name}.failed"]), 300)
             code, text = env.sh(sudo(["mv", f"{env.root}/{name}", f"{env.root}/{name}.failed"]), 120)
             if code != 0:
@@ -831,6 +852,8 @@ def roll_back(env: Env, row: dict[str, Any], previous: str | None) -> None:
         code, text = env.sh(sudo(["tar", "xzf", row["backup"], "-C", "/"]), 900)
         if code != 0:
             raise RuntimeError(f"the copy could not be restored (tar status {code}): {text.strip()[-100:]}")
+        if env.config.get("keepStateOnRollback", True):
+            keep_state(env, row, name)
         env.sh(sudo(["systemctl", "daemon-reload"]), 60)
         if row.get("active"):
             code, text = env.sh(sudo(["systemctl", "restart", unit]), 120)
@@ -892,6 +915,12 @@ def update_one(env: Env, row: dict[str, Any], releases: dict[str, Any]) -> bool:
     if row.get("mode") == "package":
         return update_one_by_package(env, row, release)
     row["state"], row["startedAt"], row["error"] = "running", iso(env.now()), ""
+    if row.get("resumedFrom") == "interrupted":
+        row.setdefault("changed", bool(row.get("backup")))
+    else:
+        # nothing of an earlier attempt: only what THIS one replaces is ever put back
+        row.pop("backup", None)
+        row["changed"] = False
     previous: str | None = None
     try:
         step(env, row, "disk")
@@ -915,6 +944,7 @@ def update_one(env: Env, row: dict[str, Any], releases: dict[str, Any]) -> bool:
         backup(env, row)
         if row["name"] == "server":
             build_server(env, row, release, releases.get("HYDRA-UMC-STUDIO"))
+        row["changed"] = True
         install(env, row)
         verify(env, row, release["tag"])
         row["state"], row["step"] = "done", "done"
@@ -930,7 +960,10 @@ def update_one(env: Env, row: dict[str, Any], releases: dict[str, Any]) -> bool:
     env.say(row, f"{row['name']}: FAILED ({row['error']}) {reason}")
     if row["state"] == "failed" and row["kind"] == "svc" and row.get("backup"):
         try:
-            roll_back(env, row, previous)
+            if row.get("changed"):
+                roll_back(env, row, previous)
+            elif previous:  # it stopped before the installer: the program in use was never touched, only the checkout goes back
+                env.sh(["git", "-C", str(env.workspace / (row["repo"] or "")), "checkout", "-q", previous], 120)
             row["state"] = "rolled_back"
         except Exception as problem:
             env.say(row, f"{row['name']}: THE ROLLBACK FAILED ({redact(str(problem))[:120]}); the copy is {row.get('backup', '-')}; intervene by hand")

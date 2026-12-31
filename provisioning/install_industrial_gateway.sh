@@ -85,12 +85,13 @@ fi
 
 # --- new install tls begin
 # The certificates of the broker come from the authority of this installation (provisioning/hydra_mqtt_tls.sh): made once, never replaced here.
-if $NEW_INSTALL && [[ "${HYDRA_UMC_NEW_INSTALL_TLS:-}" != off ]]; then
-  TLS_DIR="${HYDRA_TLS_DIR:-/etc/hydra-umc/tls}"
+# They are needed by a new installation and by one whose settings point at them (a run that stopped before they were made leaves exactly that).
+TLS_DIR="${HYDRA_TLS_DIR:-/etc/hydra-umc/tls}"
+if { $NEW_INSTALL || grep -qxF "MQTT_TLS_DIR=$TLS_DIR" "$GATEWAY_ENV" 2>/dev/null; } && [[ "${HYDRA_UMC_NEW_INSTALL_TLS:-}" != off ]]; then
   if [[ -f "$TLS_DIR/server.pem" && -f "$TLS_DIR/server.key" ]]; then
     echo "TLS: the certificates in $TLS_DIR are used for the broker."
   else
-    run "$HERE/hydra_mqtt_tls.sh" init
+    run bash "$HERE/hydra_mqtt_tls.sh" init  # through bash: the file need not be executable in the checkout
   fi
 fi
 # --- new install tls end
