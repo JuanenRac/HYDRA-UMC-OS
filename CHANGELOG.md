@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.3] - Cut installations, recovery backups and new gateway certificates
+
 ### Fixed
 
 - **An installation that was cut keeps the good copy:** running it again no longer replaces that copy with the half-installed program, and `rollback` puts it back instead of saying there is nothing to go back to.
