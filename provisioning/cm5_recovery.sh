@@ -46,9 +46,19 @@ if [[ "$ACTION" == backup ]]; then
   PLAIN="$(mktemp "$ARCHIVE.plain.XXXXXX")"
   trap 'rm -rf "$STAGE"; rm -f "$PLAIN"' EXIT
   # SQLite databases: a consistent copy of each one (the backup API), never the live file that a service may be writing.
-  mapfile -t STAGED < <(python3 "$SCOPE" snapshot --root "$RECOVERY_ROOT" --stage "$STAGE")
+  SNAPSHOT_STATUS=0
+  python3 "$SCOPE" snapshot --root "$RECOVERY_ROOT" --stage "$STAGE" >"$STAGE.list" || SNAPSHOT_STATUS=$?
+  mapfile -t STAGED <"$STAGE.list"
+  rm -f "$STAGE.list"
+  if [[ "$SNAPSHOT_STATUS" -ne 0 && "$SNAPSHOT_STATUS" -ne 3 ]]; then
+    echo "CM5_RECOVERY=FAIL the databases could not be copied (status $SNAPSHOT_STATUS): no archive was written." >&2
+    exit 1
+  fi
+  # Only a database that was really copied is left out of the first pass; a damaged one goes in as the file it is.
   EXCLUDES=()
-  while IFS= read -r live; do [[ -n "$live" ]] && EXCLUDES+=("--exclude=$live"); done < <(python3 "$SCOPE" live-db-files --root "$RECOVERY_ROOT")
+  for copied in "${STAGED[@]}"; do
+    [[ -n "$copied" ]] && EXCLUDES+=("--exclude=$copied" "--exclude=$copied-wal" "--exclude=$copied-shm" "--exclude=$copied-journal")
+  done
   [[ ${#PATHS[@]} -gt 0 && -n "${PATHS[0]}" ]] || { echo "Nothing of HYDRA-UMC is installed under $RECOVERY_ROOT: nothing to back up." >&2; exit 2; }
   tar --create --force-local --file "$PLAIN" --numeric-owner --ignore-failed-read "${EXCLUDES[@]}" -C "$RECOVERY_ROOT" "${PATHS[@]}"
   if [[ ${#STAGED[@]} -gt 0 && -n "${STAGED[0]}" ]]; then
@@ -56,6 +66,10 @@ if [[ "$ACTION" == backup ]]; then
   fi
   gzip -c "$PLAIN" >"$ARCHIVE"
   chmod 0600 "$ARCHIVE"
+  if [[ "$SNAPSHOT_STATUS" -eq 3 ]]; then
+    echo "CM5_RECOVERY=PARTIAL action=backup archive=$ARCHIVE paths=${#PATHS[@]} databases=${#STAGED[@]} (a database is damaged, see above: its file is in the archive as it is)" >&2
+    exit 3
+  fi
   echo "CM5_RECOVERY=PASS action=backup archive=$ARCHIVE paths=${#PATHS[@]} databases=${#STAGED[@]}"
   exit 0
 fi

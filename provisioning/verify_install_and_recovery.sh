@@ -21,6 +21,20 @@
 # already requires for a real, non-degraded pass.
 set -euo pipefail
 
+# --- disposable machine guard begin
+# This script WIPES /etc/hydra-umc and /var/lib/hydra-umc. It runs only where it is told that the machine can be thrown away, and never over an installation.
+if [[ "${HYDRA_UMC_DISPOSABLE_MACHINE:-}" != yes ]]; then
+  echo "VERIFY_REFUSED: this script deletes the configuration and data of HYDRA-UMC. Set HYDRA_UMC_DISPOSABLE_MACHINE=yes only on a throwaway machine (CI)." >&2
+  exit 2
+fi
+for installed in /etc/hydra-umc /var/lib/hydra-umc /opt/hydra-umc/server; do
+  if [[ -e "$installed" ]]; then
+    echo "VERIFY_REFUSED: $installed already exists: this machine holds an installation, and this script would delete it." >&2
+    exit 2
+  fi
+done
+# --- disposable machine guard end
+
 [[ $EUID -eq 0 ]] || { echo "Run as root with sudo." >&2; exit 2; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

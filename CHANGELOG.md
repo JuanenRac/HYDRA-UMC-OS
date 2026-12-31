@@ -7,6 +7,9 @@
 - **A retry that only fails to download no longer restores an old copy** left by an earlier attempt over a program that was fine.
 - **Going back after a failed fleet update keeps the data:** `data`, `models` and `workspace` stay as the program left them instead of returning to the copy (`keepStateOnRollback`); write the sudo rule again with `make_fleet_sudoers.py`.
 - **A new installation of the industrial gateway makes its broker certificates:** the script that makes them was run without permission to execute, and a second run started the stack without them.
+- **A damaged database no longer leaves the backup without any database:** the others are copied, the damaged file goes in as it is and the result is `PARTIAL` (exit 3).
+- **A restored database belongs to the account of its service again** instead of to root.
+- **The install-and-recovery check refuses to run unless the machine is declared disposable,** and never over an existing installation: it deletes the configuration and data folders.
 
 ### Changed
 
