@@ -11,6 +11,15 @@
 [[ -d "$SOURCE/src/hydra_umc_safety_zones" ]] || { echo "HYDRA-UMC-SAFETY-ZONES source is incomplete: $SOURCE" >&2; exit 2; }
 command -v python3 >/dev/null || { echo "HYDRA-UMC-SAFETY-ZONES requires python3." >&2; exit 2; }
 
+# --- the CAN stop: --can-estop-config opens the bus with python-can, which the system python does not bring ----------------------------------------
+# A failure here does not stop the installer: without a CAN configuration the service does not need it, and with one it refuses to start and says so.
+SZ_APT="${HYDRA_UMC_APT_GET:-apt-get}"
+if ! "${HYDRA_UMC_PYTHON:-python3}" -c 'import can' >/dev/null 2>&1; then
+  if ! { [[ -n "${HYDRA_UMC_APT_GET:-}" || $EUID -eq 0 ]] && command -v "$SZ_APT" >/dev/null 2>&1 && "$SZ_APT" install -y --no-install-recommends python3-can; }; then
+    echo "Safety zones: WARNING python3-can could not be installed: --can-estop-config will not start until it is." >&2
+  fi
+fi
+
 # --- the zones file: the service reads it from a folder of its own, and the installer proves that its account can ------------------------------------
 #
 # The unit asks systemd for /etc/hydra-umc-safety-zones (ConfigurationDirectory=); the shared /etc/hydra-umc is never changed, because its account cannot
@@ -19,7 +28,8 @@ command -v python3 >/dev/null || { echo "HYDRA-UMC-SAFETY-ZONES requires python3
 # is about to be installed AS THE SERVICE ACCOUNT. When the account cannot read the file the installer ends with status 2 and the program that runs now stays
 # exactly as it is (fail closed). The one case that does not stop it: there is no zones file at all and the unit is not running, which is a first
 # installation (the zones come from a risk assessment and the service does not start without them, which is the safe state; it is said in the output).
-# Settings, for the tests: HYDRA_UMC_SAFETY_ZONES_CONFIG_DIR, HYDRA_UMC_SAFETY_ZONES_LEGACY_FILE, HYDRA_UMC_PYTHON, HYDRA_UMC_SYSTEMCTL.
+# Settings, for the tests: HYDRA_UMC_SAFETY_ZONES_CONFIG_DIR, HYDRA_UMC_SAFETY_ZONES_LEGACY_FILE, HYDRA_UMC_PYTHON, HYDRA_UMC_SYSTEMCTL,
+# HYDRA_UMC_APT_GET.
 SZ_CONFIG_DIR="${HYDRA_UMC_SAFETY_ZONES_CONFIG_DIR:-/etc/hydra-umc-safety-zones}"
 SZ_ZONES_FILE="$SZ_CONFIG_DIR/zones.json"
 SZ_LEGACY_FILE="${HYDRA_UMC_SAFETY_ZONES_LEGACY_FILE:-/etc/hydra-umc/safety-zones.zones.json}"

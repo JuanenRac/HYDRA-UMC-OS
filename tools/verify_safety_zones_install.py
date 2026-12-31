@@ -82,6 +82,22 @@ class HookTests(unittest.TestCase):
         self.calls = self.base / "systemctl.calls"
         self.systemctl = self.base / "systemctl"
         self.set_unit(active=False)
+        self.apt_calls = self.base / "apt.calls"
+        self.apt = self.base / "apt-get"
+        self.set_apt(0)
+        self.modules = self.base / "modules"
+        self.modules.mkdir()
+        self.set_python_can(installed=False)
+
+    def set_apt(self, code: int) -> None:
+        self.apt.write_text(f'#!/usr/bin/env bash\necho "$*" >> "{posix(self.apt_calls)}"\nexit {code}\n', encoding="utf-8", newline="\n")
+        self.apt.chmod(0o755)
+
+    def set_python_can(self, installed: bool) -> None:
+        (self.modules / "can.py").write_text("" if installed else "raise ImportError('not installed')\n", encoding="utf-8")
+
+    def asked_apt(self) -> list[str]:
+        return self.apt_calls.read_text(encoding="utf-8").splitlines() if self.apt_calls.exists() else []
 
     def set_unit(self, active: bool) -> None:
         code = 0 if active else 3
@@ -97,6 +113,8 @@ class HookTests(unittest.TestCase):
                 "HYDRA_UMC_PYTHON": posix(Path(sys.executable)),
                 "HYDRA_UMC_SYSTEMCTL": posix(self.systemctl),
                 "PYTHONDONTWRITEBYTECODE": "1",
+                "HYDRA_UMC_APT_GET": posix(self.apt),
+                "PYTHONPATH": str(self.modules),
             }
         )
         environment.update(extra)
@@ -105,6 +123,22 @@ class HookTests(unittest.TestCase):
 
     def asked_systemctl(self) -> list[str]:
         return self.calls.read_text(encoding="utf-8").splitlines() if self.calls.exists() else []
+
+    def test_python_can_is_asked_for_when_the_interpreter_has_none(self) -> None:
+        result = self.run_hook()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.asked_apt(), ["install -y --no-install-recommends python3-can"])
+
+    def test_python_can_is_not_asked_for_when_it_is_there(self) -> None:
+        self.set_python_can(installed=True)
+        self.assertEqual(self.run_hook().returncode, 0)
+        self.assertEqual(self.asked_apt(), [])
+
+    def test_a_package_that_cannot_be_installed_warns_and_the_installer_goes_on(self) -> None:
+        self.set_apt(100)
+        result = self.run_hook()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("python3-can could not be installed", result.stderr)
 
     def test_the_folder_of_the_service_is_created_when_it_is_not_there(self) -> None:
         self.assertFalse(self.config_dir.exists())

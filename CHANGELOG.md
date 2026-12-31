@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The installer of the safety zones brings `python3-can`:** without it a service with `--can-estop-config` could not start. A failure to install it is a warning.
+
 ## [0.7.3] - Cut installations, recovery backups and new gateway certificates
 
 ### Fixed
