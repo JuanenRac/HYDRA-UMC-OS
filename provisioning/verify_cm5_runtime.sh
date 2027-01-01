@@ -104,7 +104,8 @@ if $WITH_SERVICES; then
     systemctl is-active --quiet "$unit" || { echo "RUNTIME_CHECK=SKIP $name is not running"; continue; }
     if health="$(service_field "$name" health_path)"; then
       port="$(service_field "$name" port)"
-      check_test "curl --fail --silent --max-time 5 http://127.0.0.1:$port$health >/dev/null" "$name answers on $health"
+      # 401 / 403 count: a route that asks who is calling is up (the same rule as tools/deploy_release.py answers_healthy)
+      check_test "curl --silent --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:$port$health | grep -qE '^(2[0-9][0-9]|401|403)$'" "$name answers on $health"
     else
       echo "RUNTIME_CHECK=SKIP $name has no HTTP health route"
     fi

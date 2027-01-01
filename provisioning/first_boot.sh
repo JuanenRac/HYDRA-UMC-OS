@@ -71,7 +71,8 @@ fi
 # Configuration may later contain service credentials, so it stays owned by
 # root. The restricted service account only owns its mutable runtime state.
 run hydra_etc_dir
-run install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 /var/lib/hydra-umc
+# root's folder: parts of it are read by programs that run as root (the slots of the boot, the Wi-Fi set-up); the agent reads it and writes nothing there
+run install -d -o root -g root -m 0755 /var/lib/hydra-umc
 run install -d -o root -g root -m 0755 /opt/hydra-umc
 
 echo "Provisioning base complete. Install the signed HYDRA-UMC-OS package next."

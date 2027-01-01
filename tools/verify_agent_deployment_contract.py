@@ -97,11 +97,13 @@ def main() -> int:
         fail("first_boot service account differs from the systemd unit")
     if '--shell /usr/sbin/nologin "$SERVICE_USER"' not in first_boot:
         fail("first_boot must create a non-login service account")
+    if "install -d -o root -g root -m 0755 /var/lib/hydra-umc\n" not in first_boot:
+        fail("first_boot must leave the state folder to root: programs that run as root read parts of it")
     if f'cat >{AGENT_COMMAND} <<' not in installer:
         fail("installer does not create the command used by systemd")
     if 'install -d -o root -g root -m 0755 "$TARGET"' not in installer:
         fail("agent code directory must be root-owned and non-writable by the service")
-    if 'chown -R root:root "$TARGET/hydra_umc_os"' not in installer or 'chmod -R go-w "$TARGET/hydra_umc_os"' not in installer:
+    if 'chown -R root:root "$STAGE/hydra_umc_os"' not in installer or 'chmod -R go-w "$STAGE/hydra_umc_os"' not in installer:
         fail("installed agent files must be root-owned and not group/world writable")
     lib = (ROOT / "provisioning" / "deploy_lib.sh").read_text(encoding="utf-8")
     if "run hydra_etc_dir" not in installer or "HYDRA_ETC_MODE=0711" not in lib or 'install -d -o root -g root -m "$HYDRA_ETC_MODE"' not in lib:

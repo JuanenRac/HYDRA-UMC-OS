@@ -99,7 +99,7 @@ installers write are:
 | `diagnostics.storage_path` | the agent configuration (`config/hydra-umc-os.example.json`) | the folder whose volume the disk check measures (default: the working folder of the service, `/var/lib/hydra-umc`) |
 | `HYDRA_UMC_RECOVERY_ROOT` | `cm5_recovery.sh` | another root instead of `/` (the tests use it; a device never sets it) |
 | `hydra_mqtt_tls.sh client hydra-umc-bridge-ros2` | `hydra_mqtt_tls.sh` | the client certificate of the ROS 2 bridge (CN `hydra-umc-bridge-ros2`, key mode 0600); `env --client hydra-umc-bridge-ros2 [--identity]` prints the broker lines (`MQTT_TLS_REQUIRE_CLIENT_CERT=1`, and with `--identity` `MQTT_TLS_CERT_IDENTITY=1`) and the `HYDRA_UMC_ROS2_MTLS*` lines of the bridge. The key never goes into a repository |
-| `MQTT_TLS_DIR` | `gateway_env.py` | folder with the certificate of the broker (`server.pem`, `server.key`, made by `hydra_mqtt_tls.sh init`) |
+| `MQTT_TLS_DIR` | `gateway_env.py` | the folder given to the broker, `tls/broker`: `ca.pem`, `server.pem` and `server.key` only (made by `hydra_mqtt_tls.sh init`, `renew` or `publish`); the key of the authority stays outside it |
 | `HYDRA_UMC_NEW_INSTALL_TLS=off` | `install_industrial_gateway.sh` | on a new installation, skip the certificate authority (the broker then needs `MQTT_TLS_DIR` from elsewhere) |
 | `HYDRA_UMC_LOCAL_TECHNICIAN_RESULT_KEY_FILE` | `install_local_technician.sh` | key that signs the technician's results; `--no-signing` switches it off |
 | `HYDRA_UMC_SERVER_PORT` | `provisioning/server.env.example` | port of HYDRA-UMC-SERVER on this node (default 3000) |

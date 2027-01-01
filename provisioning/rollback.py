@@ -88,32 +88,43 @@ def _write_without_following(path: Path, data: bytes) -> None:
 
 
 def backup_before_write(target: Path, backup_dir: Path, manifest_path: Path) -> None:
-    """Real backup of `target` before an installer overwrites it, and a
-    real, append-only record of what happened so `restore_all()` later
-    knows exactly what to undo. Repeated backups of the same `target` in
-    one session are recorded in order and restored most-recent-first
-    (LIFO) - correct for this project's real installers, which each
-    write a given system file at most once per run."""
+    """Real backup of `target` before an installer overwrites it, and a record of what happened so `restore_all()` later knows what to
+    undo. The record keeps one entry per file, the one of the last installation (an installer writes a given file once per run)."""
     _refuse_link(backup_dir)
     _refuse_link(manifest_path)
-    manifest = (
-        RollbackManifest.from_json(manifest_path.read_text(encoding="utf-8"))
-        if manifest_path.is_file()
-        else RollbackManifest()
-    )
+    manifest = RollbackManifest()
+    if manifest_path.is_file():
+        try:
+            manifest = RollbackManifest.from_json(manifest_path.read_text(encoding="utf-8"))
+        except (ValueError, TypeError):
+            # a manifest cut in the middle must not stop every installation after it: it is kept aside and a new one starts
+            aside = manifest_path.with_name(manifest_path.name + ".damaged")
+            os.replace(manifest_path, aside)
+            print(f"ROLLBACK_BACKUP=WARNING the manifest could not be read: kept as {aside}", file=sys.stderr)
 
     existed = target.is_file()
     backup_path: str | None = None
     if existed:
         backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        destination = backup_dir / f"{len(manifest.entries):04d}-{target.name}"
+        number = len(manifest.entries)
+        while (backup_dir / f"{number:04d}-{target.name}").exists():
+            number += 1
+        destination = backup_dir / f"{number:04d}-{target.name}"
         _write_without_following(destination, target.read_bytes())
         shutil.copystat(target, destination)  # the restore puts the file back with the mode it had
         backup_path = str(destination)
 
+    # one entry per file: a restore goes back to what was there before the LAST installation, not to before the first one ever
+    replaced = [entry for entry in manifest.entries if entry.target == str(target)]
+    manifest.entries = [entry for entry in manifest.entries if entry.target != str(target)]
     manifest.entries.append(RollbackEntry(target=str(target), existed_before=existed, backup_path=backup_path))
     manifest_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    _write_without_following(manifest_path, manifest.to_json().encode("utf-8"))
+    temporary = manifest_path.with_name(manifest_path.name + ".new")
+    _write_without_following(temporary, manifest.to_json().encode("utf-8"))
+    os.replace(temporary, manifest_path)
+    for entry in replaced:
+        if entry.backup_path and entry.backup_path != backup_path:
+            Path(entry.backup_path).unlink(missing_ok=True)
 
 
 def restore_all(manifest_path: Path) -> list[str]:
@@ -141,7 +152,10 @@ def restore_all(manifest_path: Path) -> list[str]:
     _refuse_link(manifest_path)
     if not manifest_path.is_file():
         raise RollbackError(f"no rollback manifest at {manifest_path} - nothing to restore")
-    manifest = RollbackManifest.from_json(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = RollbackManifest.from_json(manifest_path.read_text(encoding="utf-8"))
+    except (ValueError, TypeError) as exc:
+        raise RollbackError(f"{manifest_path} cannot be read: {exc}") from exc
     ordered = list(reversed(manifest.entries))
 
     for entry in ordered:

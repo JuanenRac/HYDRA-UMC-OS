@@ -412,6 +412,18 @@ class HelperBundleTests(BundleBase):
         self.assertEqual((self.version("datalake"), self.version("safety-zones")), ("0.2.6", "0.2.6"))
         self.assertEqual(self.report()["bundle"]["name"], "next")
 
+    def test_a_note_of_a_cut_run_that_cannot_be_read_is_kept_not_deleted(self) -> None:
+        journal = self.private / "bundle" / "journal.json"
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        journal.write_text("", encoding="utf-8")
+        self.two_programs()
+        self.assertEqual(self.upload(self.bundle({"datalake": "0.2.7"})), 0)
+        self.assertFalse(journal.exists())
+        self.assertTrue(journal.with_name("journal.json.damaged").is_file())
+
+    def test_a_program_that_asks_who_you_are_counts_as_running(self) -> None:
+        self.assertEqual([code for code in (200, 302, 401, 403, 404, 500, 0) if bh.answers(code)], [200, 302, 401, 403])
+
     @unittest.skipIf(os.name == "nt", "links to a file need rights on Windows")
     def test_a_link_left_instead_of_the_file_is_not_followed(self) -> None:
         secret = self.root / "secret"

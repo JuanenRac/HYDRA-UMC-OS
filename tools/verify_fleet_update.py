@@ -80,6 +80,7 @@ class Device:
         self.journal = ""
         self.sdk_ok = True
         self.verify_tag_ok = True
+        self.signed_as: dict[str, str] = {}  # published tag name -> the name inside the signed object, when they differ
         self.verify_args: list[str] = []
         self.bad_commit: set[str] = set()
         self.drop_in_on_install: set[str] = set()
@@ -152,6 +153,9 @@ class Device:
                 return 0, "main\n"
             if verb == "status":
                 return 0, self.status.get(repo, " M file.py\n" if repo in self.dirty else "")
+            if verb == "cat-file":
+                tag = argv[-1].rsplit("/", 1)[-1]
+                return 0, f"object {'a' * 40}\ntype commit\ntag {self.signed_as.get(tag, tag)}\ntagger Release\n\nnotes\n"
             if verb == "verify-tag":
                 self.verify_args = list(argv[3:at])
                 return (0 if self.verify_tag_ok else 1), ""
@@ -1352,6 +1356,59 @@ class FleetTests(unittest.TestCase):
             self.assertEqual(get(unit, "ReadWritePaths"), os.path.dirname(os.path.dirname(state)))
 
 
+class RateLimitTests(unittest.TestCase):
+    """GitHub refusing because the limit is used up is said as that, not as "no release published"."""
+
+    def refusal(self, code: int, headers: dict) -> BaseException:
+        return fu.urllib.error.HTTPError("https://api.github.com/x", code, "refused", headers, None)
+
+    def test_only_a_used_up_limit_counts(self) -> None:
+        self.assertEqual(fu.rate_limit_reset(self.refusal(403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1700000000"})), 1700000000)
+        self.assertEqual(fu.rate_limit_reset(self.refusal(429, {})), 0)
+        self.assertIsNone(fu.rate_limit_reset(self.refusal(403, {"x-ratelimit-remaining": "12"})))
+        self.assertIsNone(fu.rate_limit_reset(self.refusal(404, {})))
+        self.assertIsNone(fu.rate_limit_reset(OSError("no network")))
+
+    def test_the_first_refusal_stops_the_asking(self) -> None:
+        asked: list[str] = []
+        refusal = self.refusal(403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1700000000"})
+
+        class Env:
+            config = {"owner": "o"}
+            rate_limited = None
+            limited_repos: set[str] = set()
+
+            def http(self, url):
+                asked.append(url)
+                raise refusal
+
+        env = Env()
+        self.assertIsNone(fu.latest_release(env, "HYDRA-UMC-DATALAKE"))
+        self.assertIsNone(fu.latest_release(env, "HYDRA-UMC-SERVER"))
+        self.assertEqual((len(asked), env.rate_limited, env.limited_repos), (1, 1700000000, {"HYDRA-UMC-DATALAKE", "HYDRA-UMC-SERVER"}))
+
+
+class TagNameTests(unittest.TestCase):
+    """A signed tag published under another name (an old release offered as the newest one) is not that release."""
+
+    def names_itself(self, inside: str) -> bool:
+        class Env:
+            def sh(self, argv, timeout=0):
+                assert argv[3:5] == ["cat-file", "tag"]
+                return 0, f"object {'a' * 40}\ntype commit\ntag {inside}\ntagger Release\n\ntag v9.9.0 in the notes\n"
+        return fu.tag_names_itself(Env(), "/repo", "v9.9.0")
+
+    def test_the_name_inside_the_signed_object_decides(self) -> None:
+        self.assertTrue(self.names_itself("v9.9.0"))
+        self.assertFalse(self.names_itself("v0.1.0"))
+
+    def test_the_staging_of_the_installers_reads_the_same_line(self) -> None:
+        def run(argv):
+            return 0, b"object x\ntype commit\ntag v0.1.0\ntagger R\n\nnotes\n"
+        self.assertTrue(si.tag_names_itself(run, Path("/m"), "v0.1.0"))
+        self.assertFalse(si.tag_names_itself(run, Path("/m"), "v0.9.0"))
+
+
 @unittest.skipUnless(os.name == "posix" and shutil.which("git") and shutil.which("ssh-keygen"), "needs a POSIX system with git and ssh-keygen")
 class StageInstallersTests(unittest.TestCase):
     """tools/stage_installers.py against a real repository with signed tags in a temporary folder (no network, no root)."""
@@ -1402,6 +1459,12 @@ class StageInstallersTests(unittest.TestCase):
         with self.assertRaises(si.StageError):
             self.staged()
         self.assertEqual(self.installer(), "one")
+
+    def test_an_old_signed_release_published_under_a_higher_name_is_left_out(self) -> None:
+        self.release("v0.2.0", "two")
+        self.git("update-ref", "refs/tags/v0.9.0", "refs/tags/v0.1.0")
+        self.assertEqual(self.staged(), "v0.2.0")
+        self.assertEqual(self.installer(), "two")
 
     def test_without_the_signers_file_nothing_is_made(self) -> None:
         self.signers.unlink()

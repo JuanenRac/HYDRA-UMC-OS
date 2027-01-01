@@ -25,6 +25,7 @@ if ! id -u "$SVC_USER" >/dev/null 2>&1; then
   useradd --system --home "$TARGET" --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
 fi
 install -d -o root -g root -m 0755 "$TARGET"
+hydra_stage_new "$TARGET"   # the new program is prepared in $STAGE; the one in use is not touched until the switch below
 HOOK="$HERE/build_hooks/semantic-planner.sh"
 [[ -f "$HOOK" ]] || { echo "HYDRA-UMC-SEMANTIC-PLANNER needs its build hook build_hooks/semantic-planner.sh: $HOOK" >&2; exit 2; }
 source "$HOOK"
@@ -32,22 +33,21 @@ source "$HOOK"
 provide_sdk_python
 verify_sdk_importable hydra_umc_sdk.mcu_errors
 if [[ -d "$SOURCE/src" ]]; then
-  rm -rf "$TARGET/src"
-  cp -a "$SOURCE/src" "$TARGET/"
-  chown -R root:root "$TARGET/src"
-  chmod -R go-w "$TARGET/src"
+  cp -a "$SOURCE/src" "$STAGE/"
+  chown -R root:root "$STAGE/src"
+  chmod -R go-w "$STAGE/src"
 fi
 if [[ -d "$SOURCE/configs" ]]; then
-  rm -rf "$TARGET/configs"
-  cp -a "$SOURCE/configs" "$TARGET/"
-  chown -R root:root "$TARGET/configs"
-  chmod -R go-w "$TARGET/configs"
+  cp -a "$SOURCE/configs" "$STAGE/"
+  chown -R root:root "$STAGE/configs"
+  chmod -R go-w "$STAGE/configs"
 fi
+install -m 0644 "$SOURCE/hydra-umc.project.json" "$STAGE/hydra-umc.project.json"
+hydra_stage_switch "$TARGET"
 install -m 0644 "$SOURCE/systemd/hydra-umc-semantic-planner.service" /etc/systemd/system/hydra-umc-semantic-planner.service
 install -d -m 0755 /etc/systemd/system/hydra-umc-semantic-planner.service.d
 printf '[Service]\nEnvironment=HYDRA_UMC_SEMANTIC_PLANNER_HEALTH_OPEN=1\n' > /etc/systemd/system/hydra-umc-semantic-planner.service.d/10-health-open.conf
 chmod 0644 /etc/systemd/system/hydra-umc-semantic-planner.service.d/10-health-open.conf
-install -m 0644 "$SOURCE/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"
 systemctl daemon-reload
 deploy_finish HYDRA-UMC-SEMANTIC-PLANNER "$TARGET"
 echo "semantic-planner installed. Enable manually after review: systemctl enable --now hydra-umc-semantic-planner"

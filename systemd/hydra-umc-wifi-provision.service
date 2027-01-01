@@ -22,7 +22,8 @@ Description=HYDRA-UMC first-contact WiFi provisioning (AP mode + client join)
 Documentation=https://github.com/JuanenRac/HYDRA-UMC-OS
 After=NetworkManager.service network-pre.target
 Wants=NetworkManager.service
-Before=network-online.target
+# Deliberately NOT ordered before network-online.target: this is a oneshot whose setup window lasts half an hour, and on a device with no known
+# Wi-Fi (also one on a cable) the server, the agent and the helper would wait all that time for it.
 
 [Service]
 Type=oneshot

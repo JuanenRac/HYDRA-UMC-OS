@@ -6,7 +6,7 @@
 # =============================================================================
 # Checks the source, creates the settings file with its secrets (never printed) and gives the service user read access to it.
 # Sourced by provisioning/install_voice_ui.sh as root, after the service user and $TARGET exist and before the shared copy step;
-# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $SVC_USER and $HERE of the installer. Safe to run again.
+# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $STAGE (where program files go, never $TARGET), $SVC_USER and $HERE of the installer. Safe to run again.
 
 [[ -d "$SOURCE/src/hydra_umc_voice_ui" ]] || { echo "HYDRA-UMC-VOICE-UI source is incomplete: $SOURCE" >&2; exit 2; }
 OS_ROOT="$(cd "$HERE/.." && pwd)"

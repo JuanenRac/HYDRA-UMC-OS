@@ -162,6 +162,31 @@ class TlsScriptTests(unittest.TestCase):
         self.assertNotEqual(digest("server.pem"), before["server.pem"])
         self.assertEqual(run(self.dir, "verify").returncode, 0)
 
+    def test_the_folder_of_the_broker_holds_only_what_the_broker_needs(self) -> None:
+        broker = self.dir / "broker"
+        self.assertEqual(sorted(path.name for path in broker.iterdir()), ["ca.pem", "server.key", "server.pem"])
+        for name in ("ca.pem", "server.key", "server.pem"):
+            self.assertEqual((broker / name).read_bytes(), (self.dir / name).read_bytes(), name)
+        self.assertIn("/broker/server.key", run(self.dir, "env").stdout)
+        with tempfile.TemporaryDirectory() as work:
+            copy = Path(work) / "tls"
+            shutil.copytree(self.dir, copy)
+            shutil.rmtree(copy / "broker")
+            self.assertEqual(run(copy, "publish").returncode, 0)
+            self.assertEqual(sorted(path.name for path in (copy / "broker").iterdir()), ["ca.pem", "server.key", "server.pem"])
+
+    def test_renew_without_options_keeps_the_names_and_addresses_the_certificate_had(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            copy = Path(work) / "tls"
+            shutil.copytree(self.dir, copy)
+            renewed = run(copy, "renew")
+            self.assertEqual(renewed.returncode, 0, renewed.stderr)
+            names = subprocess.run(["openssl", "x509", "-in", str(copy / "server.pem"), "-noout", "-text"], capture_output=True, text=True, check=True).stdout
+            self.assertIn("DNS:hydra-umc", names)
+            self.assertIn("192.168.0.180", names)
+            self.assertEqual((copy / "broker" / "server.pem").read_bytes(), (copy / "server.pem").read_bytes())
+            self.assertEqual([path.name for path in copy.glob("*.new")], [])
+
     def test_verify_fails_for_a_certificate_the_authority_did_not_sign(self) -> None:
         with tempfile.TemporaryDirectory() as work:
             copy = Path(work) / "tls"

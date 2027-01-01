@@ -17,7 +17,7 @@ SCRIPT="$HERE/../provisioning/hydra_firewall.sh"
 [[ "$(id -u)" == "0" ]] || { echo "firewall_netns_check: run it as root" >&2; exit 2; }
 for tool in ip nft python3 bash; do command -v "$tool" >/dev/null 2>&1 || { echo "firewall_netns_check: $tool is not installed" >&2; exit 2; }; done
 
-HOST=hy_host; FIELD=hy_field; CLIENT=hy_client; OUTSIDER=hy_out
+HOST=hy_host; FIELD=hy_field; CLIENT=hy_client; OUTSIDER=hy_out; CONTAINER=hy_cont
 PIDS=()
 FAILURES=0
 
@@ -25,7 +25,7 @@ cleanup() {
   local pid
   for pid in "${PIDS[@]+"${PIDS[@]}"}"; do kill "$pid" 2>/dev/null || true; done
   local ns
-  for ns in "$HOST" "$FIELD" "$CLIENT" "$OUTSIDER"; do ip netns del "$ns" 2>/dev/null || true; done
+  for ns in "$HOST" "$FIELD" "$CLIENT" "$OUTSIDER" "$CONTAINER"; do ip netns del "$ns" 2>/dev/null || true; done
 }
 trap cleanup EXIT
 
@@ -107,6 +107,36 @@ echo "== other ports"
 load --field 192.168.0.0/24 --clients 192.168.10.0/24 --mqtt-port 11883 --mqtt-tls-port 18883 --server-port 3100
 expect "the default broker port is no longer ruled" "$OUTSIDER" 172.16.0.1 1883 open
 expect "the server on its own port is closed to the field" "$FIELD" 192.168.0.1 3100 blocked
+
+echo "== ports published the way Docker does it: redirected to a container and forwarded"
+ip netns del "$CONTAINER" 2>/dev/null || true; ip netns add "$CONTAINER"; ip -n "$CONTAINER" link set lo up
+ip link add br-hyh type veth peer name br-hyp
+ip link set br-hyh netns "$HOST"; ip link set br-hyp netns "$CONTAINER"
+ip -n "$HOST" addr add 10.99.0.1/24 dev br-hyh; ip -n "$CONTAINER" addr add 10.99.0.2/24 dev br-hyp
+ip -n "$HOST" link set br-hyh up; ip -n "$CONTAINER" link set br-hyp up
+ip -n "$CONTAINER" route add default via 10.99.0.1
+ip netns exec "$HOST" sysctl -q -w net.ipv4.ip_forward=1
+ip netns exec "$HOST" nft -f - <<'EOF'
+table ip hy_nat {
+  chain prerouting {
+    type nat hook prerouting priority -100;
+    iifname != "br-hyh" tcp dport { 1883, 8000, 9999 } dnat to 10.99.0.2
+  }
+}
+EOF
+ip netns exec "$CONTAINER" python3 -c "$LISTENER" 1883 8000 9999 &
+PIDS+=("$!")
+sleep 1
+expect "before the rules the outsider reaches a published port" "$OUTSIDER" 172.16.0.1 8000 open
+load --field 192.168.0.0/24 --clients 192.168.10.0/24
+expect "field reaches the published broker" "$FIELD" 192.168.0.1 1883 open
+expect "clients do not reach the published broker" "$CLIENT" 192.168.10.1 1883 blocked
+expect "outsider does not reach the published broker" "$OUTSIDER" 172.16.0.1 1883 blocked
+expect "clients reach a published port of the gateway" "$CLIENT" 192.168.10.1 8000 open
+expect "outsider does not reach a published port of the gateway" "$OUTSIDER" 172.16.0.1 8000 blocked
+expect "a published port the table never mentions stays open" "$OUTSIDER" 172.16.0.1 9999 open
+expect "the container itself goes out as before" "$CONTAINER" 10.99.0.1 2222 open
+ip netns exec "$HOST" nft delete table ip hy_nat
 
 echo "== removing the table gives everything back"
 ip netns exec "$HOST" nft delete table inet hydra_core

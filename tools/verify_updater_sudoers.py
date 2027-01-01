@@ -8,12 +8,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import re
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("make_updater_sudoers", ROOT / "tools" / "make_updater_sudoers.py")
@@ -78,6 +84,49 @@ class UpdaterSudoersTests(unittest.TestCase):
         self.assertGreater(len(maker.deployable_projects(plan)), 5)
         for project in maker.deployable_projects(plan):
             self.assertRegex(project, re.compile(r"HYDRA-UMC-[A-Z0-9-]+"))
+
+
+class RealRunVerifierTests(unittest.TestCase):
+    """tools/verify_sudoers_rule.py with every command replaced: it never works over an installation and leaves nothing behind."""
+
+    def setUp(self) -> None:
+        spec = importlib.util.spec_from_file_location("verify_sudoers_rule", Path(__file__).resolve().parent / "verify_sudoers_rule.py")
+        assert spec and spec.loader
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.command = Path(folder.name) / "hydra-umc-os"
+        self.rule = Path(folder.name) / "rule"
+        self.ran: list[list[str]] = []
+
+    def run_main(self, visudo: int = 0) -> int:
+        def run(argv):
+            self.ran.append(argv)
+            return subprocess.CompletedProcess(argv, visudo if argv[0] == "visudo" else 1, "", "")
+
+        class Accounts:
+            def getpwnam(self, name):
+                raise KeyError(name)
+
+        with mock.patch.multiple(self.module, STAND_IN=self.command, RULE_FILE=self.rule, _run=run, pwd=Accounts()), \
+                mock.patch.object(os, "geteuid", lambda: 0, create=True), mock.patch.object(Path, "chmod", lambda *_a: None), contextlib.redirect_stdout(io.StringIO()):
+            return self.module.main()
+
+    def test_with_the_real_command_present_it_refuses_and_touches_nothing(self) -> None:
+        self.command.write_text("the real one", encoding="utf-8")
+        self.assertEqual(self.run_main(), 1)
+        self.assertEqual((self.command.read_text(encoding="utf-8"), self.rule.exists(), self.ran), ("the real one", False, []))
+
+    def test_a_rule_that_visudo_refuses_never_reaches_the_folder_of_sudo(self) -> None:
+        self.assertEqual(self.run_main(visudo=1), 1)
+        self.assertEqual((self.rule.exists(), self.command.exists(), [argv[0] for argv in self.ran]), (False, False, ["visudo"]))
+        self.assertNotEqual(self.ran[0][-1], str(self.rule))
+
+    def test_everything_it_made_is_removed_at_the_end(self) -> None:
+        self.run_main()
+        self.assertEqual((self.rule.exists(), self.command.exists()), (False, False))
+        self.assertEqual(sorted(argv[1] for argv in self.ran if argv[0] == "userdel"), sorted([self.module.maker.ACCOUNT, self.module.STRANGER]))
 
 
 if __name__ == "__main__":

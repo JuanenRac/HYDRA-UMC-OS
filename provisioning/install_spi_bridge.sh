@@ -35,11 +35,12 @@ if ! id -u "$SVC_USER" >/dev/null 2>&1; then
 fi
 hydra_etc_dir "$ETC_DIR"
 install -d -o root -g root -m 0755 "$TARGET"
-rm -rf "$TARGET/spi_bridge"
-cp -a "$SOURCE/spi_bridge" "$TARGET/"
-find "$TARGET/spi_bridge" -name __pycache__ -type d -prune -exec rm -rf {} +
-chown -R root:root "$TARGET/spi_bridge"
-chmod -R go-w "$TARGET/spi_bridge"
+hydra_stage_new "$TARGET"
+cp -a "$SOURCE/spi_bridge" "$STAGE/"
+find "$STAGE/spi_bridge" -name __pycache__ -type d -prune -exec rm -rf {} +
+chown -R root:root "$STAGE/spi_bridge"
+chmod -R go-w "$STAGE/spi_bridge"
+hydra_stage_switch "$TARGET"
 
 # one token, in spi-bridge.env and (when the server is installed) in server.env; never printed, a line that is there is never changed
 python3 "$HERE/device_defaults.py" spi-bridge --apply --spi-env "$ETC_DIR/spi-bridge.env" --server-env "$ETC_DIR/server.env"

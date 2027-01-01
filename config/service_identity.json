@@ -11,7 +11,7 @@
     "cognitive-node": {"unit": "hydra-umc-cognitive-node.service", "environment": "HYDRA_UMC_COGNITIVE_NODE_IDENTITY_KEY_FILE", "group": "hydra-umc-cognitive-node"},
     "vision-node": {"unit": "hydra-umc-vision-node.service", "environment": "HYDRA_UMC_VISION_NODE_IDENTITY_KEY_FILE", "group": "hydra-umc-vision-node"},
     "vla-engine": {"unit": "hydra-umc-vla-engine.service", "environment": "HYDRA_UMC_VLA_ENGINE_IDENTITY_KEY_FILE", "group": "hydra-umc-vla-engine"},
-    "anomaly-detector": {"unit": "hydra-umc-anomaly-detector.service", "environment": "HYDRA_UMC_ANOMALY_DETECTOR_IDENTITY_KEY_FILE", "group": "hydra-umc-anomaly-detector"},
+    "anomaly-detector": {"unit": "hydra-umc-anomaly-detector.service", "environment": "HYDRA_UMC_ANOMALY_DETECTOR_IDENTITY_KEY_FILE", "group": "hydra-umc-anomaly"},
     "datalake": {"unit": "hydra-umc-datalake.service", "environment": "HYDRA_UMC_DATALAKE_IDENTITY_KEY_FILE", "group": "hydra-umc-datalake"},
     "detection-hef": {"unit": "hydra-umc-detection-hef.service", "environment": "HYDRA_UMC_DETECTION_HEF_IDENTITY_KEY_FILE", "group": "hydra-umc-detection-hef"},
     "docs-qa": {"unit": "hydra-umc-docs-qa.service", "environment": "HYDRA_UMC_DOCS_QA_IDENTITY_KEY_FILE", "group": "hydra-umc-docs-qa"},

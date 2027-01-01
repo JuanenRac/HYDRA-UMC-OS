@@ -342,9 +342,15 @@ class OrderedFake(FakeNetworkManager):
     def __init__(self) -> None:
         super().__init__(known_good_password="setup-secret")
         self.stopped_at: float | None = None
+        self.opened = False
+
+    def start_hotspot(self, ifname: str, ssid: str, password: str) -> None:
+        self.opened = True  # a leftover setup network is removed before this one is opened: that stop is not the join
+        super().start_hotspot(ifname, ssid, password)
 
     def stop_hotspot(self, ifname: str) -> None:
-        self.stopped_at = time.monotonic()
+        if self.opened and self.stopped_at is None:
+            self.stopped_at = time.monotonic()
         super().stop_hotspot(ifname)
 
 

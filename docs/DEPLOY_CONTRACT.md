@@ -54,6 +54,10 @@ program. A deploy that does not hold, and the `rollback` command, put them back 
 
 `HYDRA_UMC_DEPLOY=off` in the environment skips both steps for one run, and the installer behaves as it did before the contract.
 
+## The program is prepared aside
+
+An installer never writes the new program over the one in use. `hydra_stage_new` makes `$TARGET/.incoming`, the installer and its build hook fill it (`$STAGE`), and `hydra_stage_switch` then moves each file or folder into place with a rename, keeping the old one until all of them are in. A failure or a cut before the switch leaves the program as it was; the state folders (`data`, `models`, `workspace`) are never staged, and a switch that would touch them is refused. Services are restarted only after the switch. This is checked with temporary folders (`tools/verify_deploy_tree.py`), not yet with a power cut on a CM5.
+
 ## Running it
 
 `hydra-umc-os` (written to `/usr/local/bin` by `install_cm5_base.sh --apply`) runs an installer by project:

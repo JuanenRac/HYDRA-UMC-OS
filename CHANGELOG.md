@@ -4,10 +4,27 @@
 
 ### Changed
 
-- The README files in the eight languages state the current number of automated tests, 266.
+- The README files in the eight languages state the current number of automated tests, 270.
+- **An installation prepares the new program beside the one in use** and swaps them at the end: a cut or a failed build leaves the old program whole.
+- **The firewall also rules the ports Docker publishes** (the broker, 8000, 4840, 5000 and any `--docker-port`), loads in one step, and with `--rollback-after --persist` makes the boot unit only on `confirm`.
+- **The broker gets a folder of its own** (`tls/broker`) with its certificate, key and the authority certificate; the key of the authority stays out of the container. `renew` keeps the names and addresses of the certificate in use.
+- **Every check of the repository runs on a pull request**, from one list (`tools/run_verifiers.py`); the firewall rules are also tried on real packets there.
 
 ### Fixed
 
+- **A move to release links that was cut can be repeated,** and an undo that cannot move the data back keeps it instead of removing the folder that holds it.
+- **An old signed release published under a newer name is refused:** the name inside the signed tag has to be the name it is published under.
+- **The Wi-Fi set-up does not write the password in the journal,** works in any system language, removes a hotspot left over and no longer delays the start of the network services.
+- **A program that answers 401 or 403 counts as running** in every health check.
+- **The state folder belongs to root,** and the panel can neither start the root helper nor stop the safety units.
+- **The boot command line is replaced, never rewritten in place,** and a copy is kept.
+- **A restore takes the archive out before it moves the data in use.**
+- **A rollback goes back to what was there before the last installation;** a damaged list of backups is kept aside.
+- **The note of a cut bundle installation is kept** when it cannot be read.
+- **The key of the anomaly detector has the group its service runs with.**
+- **GitHub refusing because its limit is used up is said as that,** with the time it renews.
+- **The check of the sudo rule never runs over an installation** and removes what it made.
+- **The preflight loads the agent also when `PYTHONPATH` names it.**
 - **The installer of the safety zones brings `python3-can`:** without it a service with `--can-estop-config` could not start. A failure to install it is a warning.
 
 ## [0.7.3] - Cut installations, recovery backups and new gateway certificates

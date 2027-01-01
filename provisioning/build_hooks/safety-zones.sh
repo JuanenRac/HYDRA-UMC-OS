@@ -6,7 +6,7 @@
 # =============================================================================
 # Checks the source and the interpreter, then proves that the account of the service can read its zones file (second half), before the copy.
 # Sourced by provisioning/install_safety_zones.sh as root, after the service user and $TARGET exist and before the shared copy step;
-# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $SVC_USER and $HERE of the installer. Safe to run again.
+# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $STAGE (where program files go, never $TARGET), $SVC_USER and $HERE of the installer. Safe to run again.
 
 [[ -d "$SOURCE/src/hydra_umc_safety_zones" ]] || { echo "HYDRA-UMC-SAFETY-ZONES source is incomplete: $SOURCE" >&2; exit 2; }
 command -v python3 >/dev/null || { echo "HYDRA-UMC-SAFETY-ZONES requires python3." >&2; exit 2; }

@@ -132,6 +132,7 @@ def generate(row: dict[str, Any], config: dict[str, Any]) -> str:
         + ' --shell /usr/sbin/nologin "$SVC_USER"',
         "fi",
         'install -d -o root -g root -m 0755 "$TARGET"',
+        'hydra_stage_new "$TARGET"   # the new program is prepared in $STAGE; the one in use is not touched until the switch below',
         f'HOOK="$HERE/{hook}"',
     ]
     if needs_hook(row, config):
@@ -151,14 +152,14 @@ def generate(row: dict[str, Any], config: dict[str, Any]) -> str:
     for folder in ([] if short in config["no_copy_dirs"] else [*config["copy_dirs"], *config.get("extra_copy_dirs", {}).get(short, [])]):
         lines += [
             f'if [[ -d "$SOURCE/{folder}" ]]; then',
-            f'  rm -rf "$TARGET/{folder}"',
-            f'  cp -a "$SOURCE/{folder}" "$TARGET/"',
-            f'  chown -R root:root "$TARGET/{folder}"',
-            f'  chmod -R go-w "$TARGET/{folder}"',
+            f'  cp -a "$SOURCE/{folder}" "$STAGE/"',
+            f'  chown -R root:root "$STAGE/{folder}"',
+            f'  chmod -R go-w "$STAGE/{folder}"',
             "fi",
         ]
     if data in row.get("user_dirs", []):
         lines.append(f'install -d -o "$SVC_USER" -g "$SVC_USER" -m 0750 "$TARGET/{data}"')
+    lines += ['install -m 0644 "$SOURCE/hydra-umc.project.json" "$STAGE/hydra-umc.project.json"', 'hydra_stage_switch "$TARGET"']
     for unit in units:
         lines.append(f'install -m 0644 "$SOURCE/systemd/{unit}" /etc/systemd/system/{unit}')
     if short in config.get("health_open", []):
@@ -172,7 +173,6 @@ def generate(row: dict[str, Any], config: dict[str, Any]) -> str:
             f"chmod 0644 {dropin}/10-health-open.conf",
         ]
     lines += [
-        'install -m 0644 "$SOURCE/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"',
         "systemctl daemon-reload",
         f'deploy_finish {name} "$TARGET"',
     ]

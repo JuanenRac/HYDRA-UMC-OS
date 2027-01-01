@@ -205,6 +205,24 @@ fi
 # routes to the otherwise-unused tty3 instead - a working text console
 # still exists for real debugging (switchable from a physical keyboard),
 # it is simply not the one shown on the display by default.
+# --- boot write begin
+# A boot file is never written in place: a copy is kept (.bak), the new text goes to a file beside it, is read back and takes its place with a rename,
+# so that a cut or a full disk leaves the board with the file it booted with.
+write_boot_file() {
+  local file="$1" text="$2"
+  cp "$file" "$file.bak"
+  printf '%s' "$text" > "$file.new"
+  if [[ "$(cat "$file.new")" != "$text" ]] || { grep -q 'root=' "$file" && ! grep -q 'root=' "$file.new"; }; then
+    rm -f "$file.new"
+    echo "The new $file could not be written whole: it is left as it was." >&2
+    return 1
+  fi
+  sync
+  mv -f "$file.new" "$file"
+  sync
+}
+# --- boot write end
+
 if $APPLY; then
   if [[ -f "$BOOT_CMDLINE" ]]; then
     cmdline="$(cat "$BOOT_CMDLINE")"
@@ -218,7 +236,7 @@ if $APPLY; then
         *) cmdline="$cmdline $token" ;;
       esac
     done
-    printf '%s' "$cmdline" > "$BOOT_CMDLINE"
+    write_boot_file "$BOOT_CMDLINE" "$cmdline"
     echo "cmdline.txt updated for a quiet graphical boot (takes effect on next reboot)"
   fi
 else

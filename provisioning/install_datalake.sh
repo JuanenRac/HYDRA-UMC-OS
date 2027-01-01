@@ -29,16 +29,18 @@ if ! id -u "$SVC_USER" >/dev/null 2>&1; then
   useradd --system --home "$TARGET" --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
 fi
 install -d -o root -g root -m 0755 "$TARGET"
+hydra_stage_new "$TARGET"   # the new program is prepared in $STAGE; the one in use is not touched until the switch below
 HOOK="$HERE/build_hooks/datalake.sh"
 [[ -f "$HOOK" ]] || { echo "HYDRA-UMC-DATALAKE needs its build hook build_hooks/datalake.sh: $HOOK" >&2; exit 2; }
 source "$HOOK"
 if [[ -d "$SOURCE/src" ]]; then
-  rm -rf "$TARGET/src"
-  cp -a "$SOURCE/src" "$TARGET/"
-  chown -R root:root "$TARGET/src"
-  chmod -R go-w "$TARGET/src"
+  cp -a "$SOURCE/src" "$STAGE/"
+  chown -R root:root "$STAGE/src"
+  chmod -R go-w "$STAGE/src"
 fi
 install -d -o "$SVC_USER" -g "$SVC_USER" -m 0750 "$TARGET/data"
+install -m 0644 "$SOURCE/hydra-umc.project.json" "$STAGE/hydra-umc.project.json"
+hydra_stage_switch "$TARGET"
 install -m 0644 "$SOURCE/systemd/hydra-umc-datalake-downsample.service" /etc/systemd/system/hydra-umc-datalake-downsample.service
 install -m 0644 "$SOURCE/systemd/hydra-umc-datalake-downsample.timer" /etc/systemd/system/hydra-umc-datalake-downsample.timer
 install -m 0644 "$SOURCE/systemd/hydra-umc-datalake-retention.service" /etc/systemd/system/hydra-umc-datalake-retention.service
@@ -47,7 +49,6 @@ install -m 0644 "$SOURCE/systemd/hydra-umc-datalake.service" /etc/systemd/system
 install -d -m 0755 /etc/systemd/system/hydra-umc-datalake.service.d
 printf '[Service]\nEnvironment=HYDRA_UMC_DATALAKE_HEALTH_OPEN=1\n' > /etc/systemd/system/hydra-umc-datalake.service.d/10-health-open.conf
 chmod 0644 /etc/systemd/system/hydra-umc-datalake.service.d/10-health-open.conf
-install -m 0644 "$SOURCE/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"
 systemctl daemon-reload
 deploy_finish HYDRA-UMC-DATALAKE "$TARGET"
 echo "datalake installed. Enable manually after review: systemctl enable --now hydra-umc-datalake"

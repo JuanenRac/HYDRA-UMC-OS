@@ -56,6 +56,13 @@ jobs:
             exit 1
           fi
           echo "SHELL_SYNTAX=PASS files=$count"
+      - name: Load the firewall rules in network namespaces and connect through them
+        # the text is checked by verify_firewall.py; this shows what the rules do to real packets, redirected (published) ports included
+        if: ${{ hashFiles('tools/firewall_netns_check.sh') != '' }}
+        shell: bash
+        run: |
+          command -v nft >/dev/null 2>&1 || { sudo apt-get update -qq; sudo apt-get install -y -qq nftables; }
+          sudo bash tools/firewall_netns_check.sh
       - name: Check out HYDRA-UMC-SDK as a real sibling checkout
         # provisioning/verify_install_and_recovery.sh below needs a real
         # sibling HYDRA-UMC-SDK checkout - the same real dependency
@@ -90,45 +97,10 @@ jobs:
         if: ${{ hashFiles('provisioning/verify_install_and_recovery.sh') != '' }}
         shell: bash
         run: sudo HYDRA_UMC_DISPOSABLE_MACHINE=yes bash provisioning/verify_install_and_recovery.sh
-      - name: Test HYDRA-UMC-OS agent deployment contract
+      - name: Test the HYDRA-UMC-OS agent
         if: ${{ hashFiles('agent/tests/test_agent.py') != '' }}
         env:
           PYTHONPATH: agent/src
-        run: |
-          python -m unittest discover -s agent/tests -v
-          python tools/verify_agent_deployment_contract.py
-          python tools/verify_unit_hardening.py
-          python tools/verify_recovery_scope.py
-          python tools/verify_npm_installer.py
-      - name: Test signed packages, the certificate authority script, the firewall rules and the encrypted backup
-        if: ${{ hashFiles('tools/verify_package_component.py') != '' }}
-        shell: bash
-        run: |
-          python tools/verify_package_component.py
-          python tools/verify_deploy_release.py
-          python tools/verify_package_install.py
-          python tools/verify_update_bundle.py
-          python tools/verify_fleet_update.py
-          python tools/verify_component_links.py
-          python tools/verify_deploy_tree.py
-          python tools/verify_sdk_provision.py
-          python tools/verify_safety_zones_install.py
-          python tools/verify_device_defaults.py
-          python tools/verify_spi_bridge_install.py
-          python tools/verify_install_plan.py
-          python tools/verify_platform_profile.py
-          python tools/platform_profile.py --check
-          python tools/verify_updater_sudoers.py
-          python tools/make_updater_sudoers.py --check
-          python tools/verify_mqtt_tls.py
-          python tools/verify_firewall.py
-          python tools/verify_optional_journals.py
-          python tools/verify_service_registry.py
-          python tools/verify_gateway_installer.py
-          python tools/verify_kiosk_installer.py
-          python tools/verify_apt_packages.py
-          python tools/verify_backup_settings.py
-          python tools/verify_os_guard_and_docs.py
-          python tools/verify_bump_version.py
-          python tools/verify_device_identity.py
-          python tools/verify_deb_package.py
+        run: python -m unittest discover -s agent/tests -v
+      - name: Run every check of the repository (the one list of tools/run_verifiers.py)
+        run: python tools/run_verifiers.py

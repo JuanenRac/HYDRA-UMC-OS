@@ -22,9 +22,14 @@ if $APPLY && ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
 fi
 run install -d -o root -g root -m 0755 "$TARGET"
 run hydra_etc_dir
-run cp -a "$ROOT/agent/src/hydra_umc_os" "$TARGET/"
-run chown -R root:root "$TARGET/hydra_umc_os"
-run chmod -R go-w "$TARGET/hydra_umc_os"
+# prepared apart and swapped in with a rename, so that a cut never leaves half an agent
+STAGE="$TARGET/.incoming"
+run hydra_stage_new "$TARGET"
+run cp -a "$ROOT/agent/src/hydra_umc_os" "$STAGE/"
+run chown -R root:root "$STAGE/hydra_umc_os"
+run chmod -R go-w "$STAGE/hydra_umc_os"
+run install -m 0644 "$ROOT/hydra-umc.project.json" "$STAGE/hydra-umc.project.json"
+run hydra_stage_switch "$TARGET"
 # the backups that root restores live in a folder of root alone, not in one the account of the agent owns
 run install -d -o root -g root -m 0700 /var/lib/hydra-umc-rollback
 run python3 "$ROOT/provisioning/rollback.py" backup /etc/systemd/system/hydra-umc-agent.service \
@@ -37,8 +42,8 @@ run install -m 0644 "$ROOT/systemd/hydra-umc-agent.service" /etc/systemd/system/
 # them kept reporting whatever version happened to be here from the
 # very first install, forever, no matter how many real updates
 # followed. $ROOT here is HYDRA-UMC-OS's own checkout root (this repo
-# installs its own agent, no separate sibling $SOURCE to read from).
-run install -m 0644 "$ROOT/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"
+# installs its own agent, no separate sibling $SOURCE to read from). The
+# manifest goes in with the program, by the same switch above.
 if $APPLY && [[ ! -f /etc/hydra-umc/config.json ]]; then
   install -m 0640 -o root -g "$SERVICE_USER" "$ROOT/config/hydra-umc-os.example.json" /etc/hydra-umc/config.json
 fi

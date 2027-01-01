@@ -25,17 +25,18 @@ if ! id -u "$SVC_USER" >/dev/null 2>&1; then
   useradd --system --home "$TARGET" --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
 fi
 install -d -o root -g root -m 0755 "$TARGET"
+hydra_stage_new "$TARGET"   # the new program is prepared in $STAGE; the one in use is not touched until the switch below
 HOOK="$HERE/build_hooks/vla-engine.sh"
 [[ -f "$HOOK" ]] || { echo "HYDRA-UMC-VLA-ENGINE needs its build hook build_hooks/vla-engine.sh: $HOOK" >&2; exit 2; }
 source "$HOOK"
 if [[ -d "$SOURCE/src" ]]; then
-  rm -rf "$TARGET/src"
-  cp -a "$SOURCE/src" "$TARGET/"
-  chown -R root:root "$TARGET/src"
-  chmod -R go-w "$TARGET/src"
+  cp -a "$SOURCE/src" "$STAGE/"
+  chown -R root:root "$STAGE/src"
+  chmod -R go-w "$STAGE/src"
 fi
+install -m 0644 "$SOURCE/hydra-umc.project.json" "$STAGE/hydra-umc.project.json"
+hydra_stage_switch "$TARGET"
 install -m 0644 "$SOURCE/systemd/hydra-umc-vla-engine.service" /etc/systemd/system/hydra-umc-vla-engine.service
-install -m 0644 "$SOURCE/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"
 systemctl daemon-reload
 deploy_finish HYDRA-UMC-VLA-ENGINE "$TARGET"
 echo "vla-engine installed. Enable manually after review: systemctl enable --now hydra-umc-vla-engine"

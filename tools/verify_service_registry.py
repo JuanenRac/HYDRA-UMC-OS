@@ -174,13 +174,13 @@ class RuntimeCheckTests(unittest.TestCase):
         path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
-    def run_check(self, active: str, failing: str = "") -> subprocess.CompletedProcess[str]:
+    def run_check(self, active: str, failing: str = "", status: str = "200") -> subprocess.CompletedProcess[str]:
         # `systemctl is-active --quiet UNIT` succeeds for the units in $ACTIVE; `curl` fails for the URLs in $FAILING
         self.stub("systemctl", 'for unit in $ACTIVE; do [[ "$3" == "$unit" ]] && exit 0; done; exit 3\n')
-        self.stub("curl", 'for url in $FAILING; do [[ "${@: -1}" == *"$url" ]] && exit 22; done; echo "{}"; exit 0\n')
+        self.stub("curl", 'for url in $FAILING; do [[ "${@: -1}" == *"$url" ]] && exit 22; done; case "$*" in *http_code*) printf "%s" "$STATUS" ;; *) echo "{}" ;; esac; exit 0\n')
         # the other checks of the script need an agent; only the service part is looked at
         script = (
-            f'export PATH="{posix(self.stubs)}:$PATH"; export ACTIVE="{active}" FAILING="{failing}"; '
+            f'export PATH="{posix(self.stubs)}:$PATH"; export ACTIVE="{active}" FAILING="{failing}" STATUS="{status}"; '
             f'source "{HELPER.as_posix()}"; '
             + RUNTIME.read_text(encoding="utf-8")
             .split("# Every service of the registry that is running answers on its health route.", 1)[1]
@@ -206,6 +206,11 @@ class RuntimeCheckTests(unittest.TestCase):
         self.assertIn("RUNTIME_CHECK=FAIL HYDRA-UMC-ORCHESTRATOR answers on /health", result.stderr)
         self.assertIn("RUNTIME_CHECK=PASS HYDRA-UMC-TWIN answers on /stats", result.stdout)
         self.assertIn("failures=1", result.stdout)
+
+    def test_a_service_that_asks_who_you_are_is_running_and_one_that_errors_is_not(self) -> None:
+        for status, failures in (("401", "failures=0"), ("403", "failures=0"), ("500", "failures=1"), ("404", "failures=1")):
+            with self.subTest(status=status):
+                self.assertIn(failures, self.run_check(active="hydra-umc-orchestrator.service", status=status).stdout)
 
     def test_a_stack_without_a_unit_and_a_service_without_a_route_are_skipped(self) -> None:
         result = self.run_check(active="")

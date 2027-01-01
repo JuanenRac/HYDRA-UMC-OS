@@ -155,6 +155,21 @@ hydra_run_as_owner() {
   fi
 }
 
+# --- preparing the new program apart ------------------------------------------------------------------------------------------------------
+#
+# An installer never writes over the program in use: `hydra_stage_new TARGET` makes TARGET/.incoming and names it in STAGE, everything is copied
+# or built there, and `hydra_stage_switch TARGET` puts each entry in place with a rename (tools/deploy_tree.py stage and switch). A cut or a failed
+# build before the switch leaves the program in use untouched. This does not depend on HYDRA_UMC_DEPLOY.
+hydra_stage_new() {
+  local target="$1"
+  python3 "$HYDRA_DEPLOY_TOOL" stage --target "$target" >/dev/null || { echo "The folder for the new program could not be made in $target: nothing was installed." >&2; exit 1; }
+  STAGE="$target/.incoming"
+}
+
+hydra_stage_switch() {
+  python3 "$HYDRA_DEPLOY_TOOL" switch --target "$1" >/dev/null || { echo "The new program could not be put in place in $1." >&2; exit 1; }
+}
+
 # --- the Python SDK for the services whose code imports it ---------------------------------------------------------------------------------
 #
 # A service that runs from /opt/hydra-umc/<component>/src with PYTHONPATH set to that folder cannot import `hydra_umc_sdk`, which lives in the
@@ -176,12 +191,13 @@ provide_sdk_python() {
     exit 2
   fi
   install -d -m 0755 "$HYDRA_SDK_PYTHON_DIR"
-  rm -rf "$HYDRA_SDK_PYTHON_DIR/hydra_umc_sdk"
-  cp -a "$source" "$HYDRA_SDK_PYTHON_DIR/hydra_umc_sdk"
-  find "$HYDRA_SDK_PYTHON_DIR/hydra_umc_sdk" -name __pycache__ -type d -prune -exec rm -rf {} +
-  if [[ $EUID -eq 0 ]]; then chown -R root:root "$HYDRA_SDK_PYTHON_DIR/hydra_umc_sdk"; fi
-  chmod -R go-w "$HYDRA_SDK_PYTHON_DIR/hydra_umc_sdk"
-  chmod -R a+rX "$HYDRA_SDK_PYTHON_DIR/hydra_umc_sdk"
+  hydra_stage_new "$HYDRA_SDK_PYTHON_DIR"
+  cp -a "$source" "$STAGE/hydra_umc_sdk"
+  find "$STAGE/hydra_umc_sdk" -name __pycache__ -type d -prune -exec rm -rf {} +
+  if [[ $EUID -eq 0 ]]; then chown -R root:root "$STAGE/hydra_umc_sdk"; fi
+  chmod -R go-w "$STAGE/hydra_umc_sdk"
+  chmod -R a+rX "$STAGE/hydra_umc_sdk"
+  hydra_stage_switch "$HYDRA_SDK_PYTHON_DIR"
   echo "SDK: the Python SDK is in $HYDRA_SDK_PYTHON_DIR."
 }
 

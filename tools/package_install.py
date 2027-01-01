@@ -320,7 +320,7 @@ def check_running(device: Device, spec: dict[str, Any], running: list[str], sinc
     for attempt in range(tries):
         down = [u for u in waiting if u not in active_units(device, [u])]
         code = device.health(f"http://127.0.0.1:{health['port']}{health['path']}") if health and not down else 200
-        if not down and 200 <= code < 400:
+        if not down and dr.answers_healthy(code):
             break
         if attempt == tries - 1:
             raise InstallError("not_healthy", f"{', '.join(down)} not active" if down else f"the health route answered {code}")

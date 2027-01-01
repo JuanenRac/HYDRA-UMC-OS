@@ -64,6 +64,29 @@ class FirewallTests(unittest.TestCase):
         self.assertNotIn("1883, 8883", text)
         self.assertIn("ip saddr { 192.168.0.50 } accept", rules("--field", "192.168.0.50"))
 
+    def test_ports_that_docker_publishes_are_ruled_on_the_forward_hook(self) -> None:
+        text = rules("--field", "192.168.0.0/24", "--clients", "192.168.10.0/24", "--docker-port", "9100")
+        for expected in ("type filter hook forward priority -5; policy accept;",
+                         "ct original proto-dst { 1883, 8883 } ip saddr != { 192.168.0.0/24 } counter drop",
+                         "ct original proto-dst { 8000,4840,5000,9100 } ip saddr != { 192.168.0.0/24, 192.168.10.0/24 } counter drop",
+                         'iifname "docker0" accept', 'iifname "br-*" accept'):
+            self.assertIn(expected, text)
+
+    def test_the_new_table_replaces_the_old_one_in_one_load(self) -> None:
+        lines = [line for line in rules("--field", "192.168.0.0/24").splitlines() if not line.startswith("#")]
+        self.assertEqual(lines[:3], ["table inet hydra_core {}", "delete table inet hydra_core", "table inet hydra_core {"])
+        script = (ROOT / "provisioning" / "hydra_firewall.sh").read_text(encoding="utf-8")
+        apply_part = script[script.index("  apply)"):script.index("  confirm)")]
+        self.assertLess(apply_part.index('nft -f "$CONF_FILE"'), apply_part.index("delete table inet"), "no delete of its own before the load")
+
+    def test_a_rollback_pending_does_not_leave_the_boot_unit_behind(self) -> None:
+        script = (ROOT / "provisioning" / "hydra_firewall.sh").read_text(encoding="utf-8")
+        apply_part = script[script.index("  apply)"):script.index("  confirm)")]
+        confirm_part = script[script.index("  confirm)"):script.index("  revert)")]
+        self.assertIn("if (( PERSIST && ROLLBACK > 0 ))", apply_part)
+        self.assertIn("firewall.persist-pending", apply_part)
+        self.assertIn("persist_unit", confirm_part)
+
     def test_bad_input_is_refused_and_nothing_is_printed_as_rules(self) -> None:
         refused = [
             [], ["print"], ["print", "--clients", "192.168.10.0/24"], ["print", "--field", "192.168.0.0/33"], ["print", "--field", "300.1.1.0/24"], ["print", "--field", "192.168.0.0/24/8"],
@@ -72,6 +95,7 @@ class FirewallTests(unittest.TestCase):
             ["print", "--field", "192.168.0.0/24", "--mqtt-tls-port", "1883"], ["print", "--field", "192.168.0.0/24", "--studio-port", "3000"],
             ["print", "--field", "192.168.0.0/24", "--trust-iface", "eth0; flush ruleset"], ["print", "--field", "192.168.0.0/24", "--table", "a b"],
             ["print", "--field", "192.168.0.0/24", "--unknown"], ["frobnicate"], ["apply", "--field", "192.168.0.0/24", "--rollback-after", "3"],
+            ["print", "--field", "192.168.0.0/24", "--docker-port", "0"],
         ]
         for arguments in refused:
             with self.subTest(arguments=arguments):
