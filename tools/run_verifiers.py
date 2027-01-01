@@ -23,7 +23,7 @@ VERIFIERS = (
     "component_links", "deploy_tree", "sdk_provision", "sdk_contracts", "safety_zones_install", "device_defaults", "spi_bridge_install",
     "install_plan", "profiles", "platform_profile", "installer_generation", "secrets_panel", "updater_sudoers", "mqtt_tls", "firewall",
     "optional_journals", "go_toolchain", "rust_toolchain", "service_registry", "backup_settings", "os_guard_and_docs", "bump_version",
-    "device_identity", "deb_package",
+    "device_identity", "deb_package", "github_api",
 )
 # verifier -> the sibling checkout without which it cannot run
 NEEDS_SIBLING = {"voice_gateway_deployment_contract": "HYDRA-UMC-VOICE-UI", "sdk_contracts": "HYDRA-UMC-SDK"}

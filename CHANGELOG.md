@@ -5,6 +5,13 @@
 ### Changed
 
 - The README files in the eight languages state the current number of automated tests, 270.
+- **A daily encrypted backup of the server data** (newest 7 in `/var/backups/hydra-umc`) runs once the owner writes `/etc/hydra-umc/backup.passphrase`; `backup_settings.sh` takes a consistent copy of each SQLite database and has `--keep N`. The recovery archive also covers `.timer` and `.path` units and the sudo rules.
+- **Answers of GitHub are kept with their ETag** and asked for again without using up the limit; an optional read-only token file (`githubTokenFile`) is sent to the API only.
+- **`HYDRA_UMC_WIFI_SECRETS_STDIN=1`** makes the Wi-Fi set-up give the password to `nmcli` on standard input instead of on the command line (off by default).
+- The broker certificates are checked every day and warn 30 days before they end.
+- An installation cut half way through an update from GitHub is undone at the next start.
+- The kiosk splash waits three minutes, not twenty seconds, for the server.
+- The service table follows the SDK: the HIL bridge, the telemetry collector and the twin are checked on `/health`.
 - **An installation prepares the new program beside the one in use** and swaps them at the end: a cut or a failed build leaves the old program whole.
 - **The firewall also rules the ports Docker publishes** (the broker, 8000, 4840, 5000 and any `--docker-port`), loads in one step, and with `--rollback-after --persist` makes the boot unit only on `confirm`.
 - **The broker gets a folder of its own** (`tls/broker`) with its certificate, key and the authority certificate; the key of the authority stays out of the container. `renew` keeps the names and addresses of the certificate in use.
@@ -19,7 +26,8 @@
 - **A program that answers 401 or 403 counts as running** in every health check.
 - **The state folder belongs to root,** and the panel can neither start the root helper nor stop the safety units.
 - **The boot command line is replaced, never rewritten in place,** and a copy is kept.
-- **A restore takes the archive out before it moves the data in use.**
+- **A restore takes the archive out before it moves the data in use,** and a data folder that is a link keeps being one.
+- **Choosing the local screen no longer changes the mode of `/etc/hydra-umc`.**
 - **A rollback goes back to what was there before the last installation;** a damaged list of backups is kept aside.
 - **The note of a cut bundle installation is kept** when it cannot be read.
 - **The key of the anomaly detector has the group its service runs with.**

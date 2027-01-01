@@ -174,5 +174,14 @@ class CertificateBlockTests(unittest.TestCase):
         self.assertNotIn("RUN", self.asked(False, "GATEWAY_JWT_SECRET=x\n"))
 
 
+class CertificateWatchTests(unittest.TestCase):
+    def test_the_installer_enables_a_daily_check_of_the_certificates(self) -> None:
+        block = INSTALLER.read_text(encoding="utf-8").split("# --- certificate watch begin")[1].split("# --- certificate watch end")[0]
+        self.assertIn("systemctl enable --now hydra-umc-tls-check.timer", block)
+        root = INSTALLER.parent.parent
+        self.assertIn("hydra_mqtt_tls.sh verify", (root / "systemd" / "hydra-umc-tls-check.service").read_text(encoding="utf-8"))
+        self.assertIn("OnCalendar=daily", (root / "systemd" / "hydra-umc-tls-check.timer").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

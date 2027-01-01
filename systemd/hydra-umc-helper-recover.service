@@ -1,0 +1,27 @@
+# =============================================================================
+# HYDRA-UMC-OS - Root helper, at boot: undoes an installation that was cut
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# Pulled in by hydra-umc-helper.path. With no note of a cut run it does nothing.
+
+[Unit]
+Description=HYDRA-UMC root helper: undo an installation that was cut
+Documentation=https://github.com/JuanenRac/HYDRA-UMC-OS
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0022
+ExecStart=/usr/bin/python3 -I /opt/hydra-umc/helper/tools/root_helper.py recover --state /opt/hydra-umc/server/data/fleet-update/state.json
+TimeoutStartSec=900
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectClock=true
+LockPersonality=true
+RestrictRealtime=true

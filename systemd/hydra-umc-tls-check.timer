@@ -1,0 +1,15 @@
+# =============================================================================
+# HYDRA-UMC-OS - Daily check of the certificates of the broker
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+
+[Unit]
+Description=HYDRA-UMC certificates: daily check
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

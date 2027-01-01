@@ -1,0 +1,19 @@
+# =============================================================================
+# HYDRA-UMC-OS - Certificates of the broker: fails, and says which, 30 days before one expires
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+
+[Unit]
+Description=HYDRA-UMC certificates: check that none is near its end
+Documentation=https://github.com/JuanenRac/HYDRA-UMC-OS
+ConditionPathExists=/etc/hydra-umc/tls/server.pem
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash /usr/local/lib/hydra-umc/hydra_mqtt_tls.sh verify
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateNetwork=true
+NoNewPrivileges=true

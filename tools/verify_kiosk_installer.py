@@ -386,5 +386,18 @@ class LocalScreenTests(unittest.TestCase):
         self.assertEqual(subprocess.run([BASH, "-n", self.LIBRARY.as_posix()], capture_output=True, text=True).returncode, 0)
 
 
+class ScreenAndSplashTests(unittest.TestCase):
+    def test_writing_the_choice_of_screen_leaves_an_existing_folder_as_it_is(self) -> None:
+        script = (Path(__file__).resolve().parents[1] / "provisioning" / "local_screen.sh").read_text(encoding="utf-8")
+        self.assertIn('[[ -d "$dir" ]] || install -d -m 0755 "$dir"', script)
+        self.assertNotRegex(script, r'(?m)^\s*install -d -m 0755 "\$dir"')
+
+    def test_the_splash_waits_minutes_for_the_server(self) -> None:
+        page = (Path(__file__).resolve().parents[1] / "provisioning" / "kiosk" / "splash.html").read_text(encoding="utf-8")
+        found = re.search(r"var MAX_MS = (\d+);", page)
+        self.assertIsNotNone(found)
+        self.assertGreaterEqual(int(found.group(1)), 120000)
+
+
 if __name__ == "__main__":
     unittest.main()

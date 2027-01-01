@@ -12,7 +12,7 @@ Description=HYDRA-UMC root helper: signed updates the server asked for
 Documentation=https://github.com/JuanenRac/HYDRA-UMC-OS
 ConditionPathExists=/opt/hydra-umc/server/data/fleet-update/request.json
 Wants=network-online.target
-After=network-online.target
+After=network-online.target hydra-umc-helper-recover.service
 
 [Service]
 Type=oneshot

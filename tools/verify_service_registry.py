@@ -204,7 +204,7 @@ class RuntimeCheckTests(unittest.TestCase):
     def test_a_running_service_that_does_not_answer_fails(self) -> None:
         result = self.run_check(active="hydra-umc-orchestrator.service hydra-umc-twin.service", failing=":8114/health")
         self.assertIn("RUNTIME_CHECK=FAIL HYDRA-UMC-ORCHESTRATOR answers on /health", result.stderr)
-        self.assertIn("RUNTIME_CHECK=PASS HYDRA-UMC-TWIN answers on /stats", result.stdout)
+        self.assertIn("RUNTIME_CHECK=PASS HYDRA-UMC-TWIN answers on /health", result.stdout)
         self.assertIn("failures=1", result.stdout)
 
     def test_a_service_that_asks_who_you_are_is_running_and_one_that_errors_is_not(self) -> None:

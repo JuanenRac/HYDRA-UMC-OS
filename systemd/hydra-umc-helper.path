@@ -8,6 +8,7 @@
 [Unit]
 Description=HYDRA-UMC root helper: a request of the server is waiting
 Conflicts=hydra-umc-fleet.path
+Wants=hydra-umc-helper-recover.service
 
 [Path]
 PathExists=/opt/hydra-umc/server/data/fleet-update/request.json

@@ -1,0 +1,20 @@
+# =============================================================================
+# HYDRA-UMC-OS - Encrypted backup of the data of the server
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# Does nothing until the owner writes the passphrase: /etc/hydra-umc/backup.passphrase (mode 600, at least 12 characters). Keeps the newest 7 in /var/backups/hydra-umc.
+
+[Unit]
+Description=HYDRA-UMC encrypted backup of the server data
+Documentation=https://github.com/JuanenRac/HYDRA-UMC-OS
+ConditionPathExists=/etc/hydra-umc/backup.passphrase
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/env bash /usr/local/lib/hydra-umc/backup_settings.sh --data-dir /opt/hydra-umc/server/data --out-dir /var/backups/hydra-umc --passphrase-file /etc/hydra-umc/backup.passphrase --keep 7
+ProtectHome=true
+PrivateTmp=true
+PrivateNetwork=true
+NoNewPrivileges=true

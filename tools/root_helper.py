@@ -8,6 +8,7 @@
 
     root_helper.py request --request R --state S      what the path unit runs
     root_helper.py plan --state S                     look only
+    root_helper.py recover --state S                  what runs at boot: undoes an installation that was cut
     root_helper.py totp-enroll                        makes the one-time code secret (printed once)
 
 OFF BY DEFAULT: nothing happens, not even a look, unless `/etc/hydra-umc/helper.json` (owned by root) says `"enabled": true`. The server cannot change that file.
@@ -27,7 +28,7 @@ that are stopped are updated and left stopped. The programs are taken one at a t
 restarted.
 
 Settings of helper.json (all optional): enabled (false), requireTotp (true), allowFirstInstall (false: only programs already installed), allowSystemHooks (false: a package that
-asks for an action on the system, the boot splash theme or the loading of Docker images, is refused), owner (JuanenRac), planValidMinutes (15), healthTimeoutS (40), minFreeMb (800), allowBundle (false), bundleMaxMb (512), bundleSettleS (15: how long after the last program everything must still be healthy). The progress is written in the format `hydra-fleet-update/1` that the server and Studio already read.
+asks for an action on the system, the boot splash theme or the loading of Docker images, is refused), owner (JuanenRac), planValidMinutes (15), healthTimeoutS (40), minFreeMb (800), githubTokenFile (none: a file under /etc/hydra-umc with a read-only token, for the limit of requests), allowBundle (false), bundleMaxMb (512), bundleSettleS (15: how long after the last program everything must still be healthy). The progress is written in the format `hydra-fleet-update/1` that the server and Studio already read.
 Standard library only.
 """
 from __future__ import annotations
@@ -45,6 +46,7 @@ import shutil
 import stat
 import struct
 import sys
+import tarfile
 import threading
 import time
 import urllib.error
@@ -70,7 +72,7 @@ ORDER = ["os-agent", "datalake", "twin", "swarm-sync", "telemetry-collector", "a
          "vla-engine", "semantic-planner", "safety-zones", "cognitive-node", "docs-qa", "hil-bridge", "production-reports", "node-healing", "local-technician",
          "job-dispatcher", "orchestrator", "voice-ui", "dashboard-ai", "studio", "base", "wifi-provision", "kiosk", "splash", "industrial-stack", "helper", "server"]
 DEFAULTS: dict[str, Any] = {"enabled": False, "requireTotp": True, "allowFirstInstall": False, "allowSystemHooks": False, "owner": "JuanenRac", "planValidMinutes": 15, "healthTimeoutS": 40,
-                            "minFreeMb": 800, "allowBundle": False, "bundleMaxMb": 512, "bundleSettleS": 15}
+                            "minFreeMb": 800, "allowBundle": False, "bundleMaxMb": 512, "bundleSettleS": 15, "githubTokenFile": ""}
 SECRET_TEXT = re.compile(r"(?i)((?:secret|token|passw(?:or)?d|passphrase|jwt|api[_-]?key)\w*\s*[=:]\s*)\S+")
 
 
@@ -98,6 +100,8 @@ def load_settings(path: Path) -> dict[str, Any]:
         elif isinstance(default, int) and not isinstance(default, bool) and isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 100000:
             settings[key] = value
         elif key == "owner" and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9-]{1,39}", value):
+            settings[key] = value
+        elif key == "githubTokenFile" and isinstance(value, str) and value.startswith("/etc/hydra-umc/"):
             settings[key] = value
     return settings
 
@@ -268,10 +272,8 @@ class Door:
 
 
 # ---- releases -------------------------------------------------------------------------------------------------------------------------------------------
-def http_json(url: str) -> Any:
-    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "hydra-umc-os-helper", "X-GitHub-Api-Version": "2022-11-28"})
-    with urllib.request.urlopen(request, timeout=20) as response:  # nosec - https://api.github.com only
-        return json.loads(response.read().decode("utf-8"))
+def http_json(url: str, cache: Path | None = None, token_file: str | None = None) -> Any:
+    return _beside("github_api").get_json(url, "hydra-umc-os-helper", cache=cache, token_file=token_file)
 
 
 def download(url: str, destination: Path) -> None:
@@ -324,6 +326,8 @@ class Helper:
                  fetch: Callable[[str, Path], None] = download, now: Callable[[], float] = time.time, free_mb: Callable[[], int] | None = None) -> None:
         self.device, self.settings, self.door, self.downloads = device, settings, door, downloads
         self.http, self.fetch, self.now = http, fetch, now
+        if http is http_json:
+            self.http = lambda url: http_json(url, door.private / "github-cache.json", settings.get("githubTokenFile") or None)
         self.free_mb = free_mb or (lambda: shutil.disk_usage(device.root if device.root.exists() else device.fsroot).free // 1048576)
         self.name = state.name
         state.parent.mkdir(parents=True, exist_ok=True)
@@ -470,7 +474,7 @@ class Helper:
                 self.say(row, f"{name}: downloading {row['latest']}", "fetching")
                 package = self.get(name, row["latest"].lstrip("v"))
                 self.say(row, f"{name}: installing {row['latest']}", "installing")
-                done = pi.install(package, self.device, allow_first_install=self.settings["allowFirstInstall"])
+                done = self.install_noted(name, row["latest"].lstrip("v"), package)
                 row["installed"], row["previous"], row["state"] = done["version"], done["previous"], "done"
                 self.say(row, f"{name}: {done['version']} is in place", "verifying")
         except pi.InstallError as failure:
@@ -484,6 +488,26 @@ class Helper:
             return False
         self.save()
         return True
+
+    def install_noted(self, name: str, version: str, package: Path) -> dict[str, Any]:
+        """The installation with a note on disk while it runs: a power cut leaves the note, and `recover` takes the program back to what was there."""
+        bundle = _beside("bundle_helper")
+        journal = bundle.paths(self)[3]
+        first = not (self.device.root / name).exists() and not (self.device.root / name).is_symlink()
+        try:
+            spec = pi.read_spec(package.read_bytes(), name, version) or {}
+        except (OSError, tarfile.TarError, pi.InstallError):
+            spec = {}  # a package that cannot be read is refused by the installation itself, with its reason
+        running = [u for u in pi.active_units(self.device, list(spec.get("units", []))) if u not in spec.get("noRestart", [])]
+        journal.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        bundle.write_journal(journal, "github", [], {"name": name, "version": version, "restarted": running, "first": first})
+        try:
+            done = pi.install(package, self.device, allow_first_install=self.settings["allowFirstInstall"])
+        except (pi.InstallError, OSError):
+            journal.unlink(missing_ok=True)  # the installation already went back by itself, and said how it ended
+            raise
+        journal.unlink(missing_ok=True)
+        return done
 
     def get(self, component: str, version: str) -> Path:
         """The three files of the package, in a new folder only root can write."""
@@ -528,7 +552,7 @@ class Helper:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", choices=["request", "plan", "totp-enroll"])
+    parser.add_argument("command", choices=["request", "plan", "recover", "totp-enroll"])
     parser.add_argument("--state", type=Path)
     parser.add_argument("--request", type=Path)
     parser.add_argument("--config", type=Path, default=Path("/etc/hydra-umc/helper.json"))
@@ -547,7 +571,7 @@ def main(argv: list[str] | None = None) -> int:
         print("HELPER=FAIL --state (and --request for a request) are needed", file=sys.stderr)
         return 64
     settings = load_settings(arguments.config)
-    if not settings["enabled"]:
+    if arguments.command != "recover" and not settings["enabled"]:
         print(f"HELPER=OFF {arguments.config} does not say enabled: nothing was looked at or changed", file=sys.stderr)
         if arguments.command == "request" and arguments.request is not None and arguments.request.exists():
             # the request is taken away (or the path unit would start this again and again) and the server is told
@@ -563,6 +587,10 @@ def main(argv: list[str] | None = None) -> int:
     helper = Helper(arguments.state, device, settings, Door(arguments.private, arguments.seed_file), arguments.private / "downloads")
     if arguments.command == "plan":
         return helper.plan()
+    if arguments.command == "recover":
+        # it only takes back what an installation of this helper left half done, so it runs even with the helper switched off since
+        _beside("bundle_helper").recover(helper)
+        return 0
     return helper.handle(arguments.request.name)
 
 

@@ -44,6 +44,7 @@ applied as with `--yes` because the server asks for them only after its own conf
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import base64
 import hashlib
 import json
@@ -76,7 +77,7 @@ DEFAULTS: dict[str, Any] = {
     # on by default (what this tool always did); off leaves alone every program that would be built on the device, for a device that gets signed packages from the root helper
     "buildOnDevice": True, "allowedSigners": "/etc/hydra-umc/allowed_signers", "components": "/opt/hydra-umc/.components", "python": "python3",
     # off by default: the installers from a copy only root writes (tools/stage_installers.py), and a working copy of the plan in a folder the server cannot reach
-    "installersFromRootCopy": False, "installersRoot": "/opt/hydra-umc/.installers", "stageTool": "/usr/local/lib/hydra-umc/stage_installers.py", "privateStateDir": "",
+    "githubTokenFile": "", "installersFromRootCopy": False, "installersRoot": "/opt/hydra-umc/.installers", "stageTool": "/usr/local/lib/hydra-umc/stage_installers.py", "privateStateDir": "",
 }
 ORDER = ["datalake", "twin", "swarm-sync", "telemetry-collector", "anomaly-detector", "detection-hef", "vision-node", "vision-streamer",
          "visual-servoing-api", "vla-engine", "semantic-planner", "safety-zones", "cognitive-node", "docs-qa", "hil-bridge", "production-reports",
@@ -215,10 +216,16 @@ def default_sh(argv: list[str], timeout: int = 1800, on_line: Callable[[str], No
     return process.returncode, "".join(lines)
 
 
-def http_json(url: str, timeout: int = 20) -> Any:
-    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "hydra-umc-os-fleet-update", "X-GitHub-Api-Version": "2022-11-28"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec - https://api.github.com only (see latest_release)
-        return json.loads(response.read().decode("utf-8"))
+def _github_api() -> Any:
+    spec = importlib.util.spec_from_file_location("hydra_fleet_github_api", Path(__file__).resolve().parent / "github_api.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def http_json(url: str, timeout: int = 20, cache: Path | None = None, token_file: str | None = None) -> Any:
+    return _github_api().get_json(url, "hydra-umc-os-fleet-update", cache=cache, token_file=token_file, timeout=timeout)
 
 
 def http_status(url: str, timeout: int = 5) -> int:
@@ -240,6 +247,10 @@ class Env:
         self.state_path = state
         self.config = config or dict(DEFAULTS)
         self.sh, self.http, self.health, self.now, self.sleep = sh, http, health, now, sleep
+        if http is http_json:
+            # kept where the server cannot write: a folder of the account that runs the tool, not the one of the state
+            kept = Path(str(self.config.get("privateStateDir") or os.path.expanduser("~/.cache/hydra-umc"))) / "github-cache.json"
+            self.http = lambda url: http_json(url, cache=kept, token_file=str(self.config.get("githubTokenFile") or "") or None)
         self.log = log or (lambda m: print(redact(m), flush=True))
         self.free_mb = free_mb or self._free_mb
         self.download = download
