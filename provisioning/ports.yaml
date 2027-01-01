@@ -35,7 +35,7 @@ services:
     systemd_unit: null
   - name: HYDRA-UMC-HIL-BRIDGE
     port: 8113
-    health_path: /stats
+    health_path: /health
     systemd_unit: hydra-umc-hil-bridge.service
   - name: HYDRA-UMC-JOB-DISPATCHER
     port: 8090
@@ -83,11 +83,11 @@ services:
     systemd_unit: hydra-umc-swarm-sync.service
   - name: HYDRA-UMC-TELEMETRY-COLLECTOR
     port: 8092
-    health_path: /stats
+    health_path: /health
     systemd_unit: hydra-umc-telemetry-collector.service
   - name: HYDRA-UMC-TWIN
     port: 8111
-    health_path: /stats
+    health_path: /health
     systemd_unit: hydra-umc-twin.service
   - name: HYDRA-UMC-VISION-NODE
     port: 8094

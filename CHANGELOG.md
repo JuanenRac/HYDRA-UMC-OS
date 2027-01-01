@@ -11,6 +11,7 @@
 - The broker certificates are checked every day and warn 30 days before they end.
 - An installation cut half way through an update from GitHub is undone at the next start.
 - The kiosk splash waits three minutes, not twenty seconds, for the server.
+- The service table follows the SDK: the HIL bridge, the telemetry collector and the twin are checked on `/health`.
 - **An installation prepares the new program beside the one in use** and swaps them at the end: a cut or a failed build leaves the old program whole.
 - **The firewall also rules the ports Docker publishes** (the broker, 8000, 4840, 5000 and any `--docker-port`), loads in one step, and with `--rollback-after --persist` makes the boot unit only on `confirm`.
 - **The broker gets a folder of its own** (`tls/broker`) with its certificate, key and the authority certificate; the key of the authority stays out of the container. `renew` keeps the names and addresses of the certificate in use.
