@@ -60,6 +60,19 @@ def wait_state(base: str, wanted: str, seconds: float = 5.0) -> dict:
     return last
 
 
+def wait_listening(port: int, seconds: float = 10.0) -> None:
+    """The server binds in its own thread: a client that comes first is refused."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=5).close()
+            return
+        except urllib.error.HTTPError:
+            return
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.05)
+
+
 def check(label: str, actual: object, expected: object) -> None:
     global failures
     if actual != expected:
@@ -269,6 +282,7 @@ coded_thread = threading.Thread(
     daemon=True,
 )
 coded_thread.start()
+wait_listening(18766)
 
 
 def _post(url: str, body: bytes):
@@ -299,6 +313,7 @@ lockout_thread = threading.Thread(
     daemon=True,
 )
 lockout_thread.start()
+wait_listening(18767)
 try:
     statuses = [_post("http://127.0.0.1:18767/wifi", b"ssid=HomeNetwork&password=x&code=11111111") for _ in range(wp.MAX_CODE_FAILURES)]
     check("five wrong codes in a row are refused", statuses, [403] * wp.MAX_CODE_FAILURES)
