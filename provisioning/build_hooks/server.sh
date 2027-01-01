@@ -29,3 +29,13 @@ cp -a "$SOURCE/dist" "$SOURCE/public" "$SOURCE/package.json" "$SOURCE/package-lo
 install -d -m 0755 /etc/polkit-1/rules.d
 install -m 0644 "$OS_ROOT/provisioning/polkit/49-hydra-umc-server-power.rules" /etc/polkit-1/rules.d/49-hydra-umc-server-power.rules
 install -m 0644 "$OS_ROOT/provisioning/polkit/50-hydra-umc-server-service-control.rules" /etc/polkit-1/rules.d/50-hydra-umc-server-service-control.rules
+
+# the scheduled backup: it waits for a passphrase the owner writes, and does nothing without it
+hook_after_install() {
+  install -D -m 0755 "$HERE/backup_settings.sh" /usr/local/lib/hydra-umc/backup_settings.sh
+  install -m 0644 "$HERE/backup_stage.py" /usr/local/lib/hydra-umc/backup_stage.py
+  install -m 0644 "$HERE/../systemd/hydra-umc-backup.service" /etc/systemd/system/hydra-umc-backup.service
+  install -m 0644 "$HERE/../systemd/hydra-umc-backup.timer" /etc/systemd/system/hydra-umc-backup.timer
+  systemctl daemon-reload
+  systemctl enable --now hydra-umc-backup.timer
+}

@@ -53,7 +53,8 @@ local_screen_write() {
   local value="$1" dir
   local_screen_valid "$value" || { echo "HYDRA_LOCAL_SCREEN must be hdmi, dsi or none (got '$value')." >&2; return 2; }
   dir="$(dirname "$HYDRA_LOCAL_SCREEN_FILE")"
-  install -d -m 0755 "$dir"
+  # only made when it is missing: the mode of the shared folder is the one hydra_etc_dir gave it
+  [[ -d "$dir" ]] || install -d -m 0755 "$dir"
   printf '# Which local screen the CM5 drives: hdmi | dsi | none (see local_screen.sh)\nHYDRA_LOCAL_SCREEN=%s\n' "$value" > "$HYDRA_LOCAL_SCREEN_FILE.tmp"
   chmod 0644 "$HYDRA_LOCAL_SCREEN_FILE.tmp"
   mv "$HYDRA_LOCAL_SCREEN_FILE.tmp" "$HYDRA_LOCAL_SCREEN_FILE"

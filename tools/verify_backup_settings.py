@@ -14,6 +14,7 @@ import hmac
 import io
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -38,6 +39,42 @@ def env() -> dict[str, str]:
 
 def sh(script: str, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([BASH, script, *arguments], env=env(), capture_output=True, text=True, check=False)
+
+
+@unittest.skipUnless(BASH and OPENSSL, "bash and openssl are needed")
+class ScheduledBackupTests(unittest.TestCase):
+    def test_a_database_being_written_is_copied_whole_and_only_the_newest_archives_stay(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            data = work / "data"
+            data.mkdir()
+            writer = sqlite3.connect(data / "audit.db")
+            writer.execute("PRAGMA journal_mode=WAL")
+            writer.execute("PRAGMA wal_autocheckpoint=0")
+            writer.execute("CREATE TABLE t (v TEXT)")
+            writer.execute("INSERT INTO t VALUES ('only in the log')")
+            writer.commit()  # the row is in audit.db-wal, and the writer is still open
+            passfile = work / "pass"
+            passfile.write_text("a-long-enough-passphrase\n", encoding="utf-8")
+            out = work / "out"
+            out.mkdir()
+            for stamp in ("20000101T000000Z", "20000102T000000Z"):
+                for end in ("", ".sha256", ".hmac"):
+                    (out / f"hydra-umc-data-{stamp}.tar.gz.enc{end}").write_text("old", encoding="ascii")
+            result = sh(BACKUP, "--data-dir", data.as_posix(), "--out-dir", out.as_posix(), "--passphrase-file", passfile.as_posix(), "--keep", "2")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            left = sorted(p.name for p in out.iterdir() if p.name.endswith(".enc"))
+            self.assertEqual((len(left), left[0]), (2, "hydra-umc-data-20000102T000000Z.tar.gz.enc"))
+            writer.close()
+            restored = work / "restored"
+            result = sh(RESTORE, "--file", (out / left[1]).as_posix(), "--data-dir", restored.as_posix(), "--passphrase-file", passfile.as_posix(), "--apply")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((restored / "audit.db-wal").exists())
+            reader = sqlite3.connect(restored / "audit.db")
+            try:
+                self.assertEqual(reader.execute("SELECT v FROM t").fetchall(), [("only in the log",)])
+            finally:
+                reader.close()
 
 
 @unittest.skipUnless(BASH and OPENSSL, "bash and openssl are needed")

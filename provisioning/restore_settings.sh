@@ -64,6 +64,8 @@ fi
 # An archive never contains absolute paths or parent references; refuse one that does.
 if echo "$LISTING" | grep -qE '(^/|(^|/)\.\.(/|$))'; then echo "the archive holds unsafe paths" >&2; exit 1; fi
 
+# a program that runs from its release link keeps its data elsewhere: the folder is replaced, the link stays
+[[ ! -L "$DATA_DIR" ]] || DATA_DIR="$(readlink -f "$DATA_DIR")"
 PARENT="$(cd "$(dirname "$DATA_DIR")" && pwd)"
 BASE="$(basename "$DATA_DIR")"
 ARCHIVE_BASE="$(echo "$LISTING" | head -n1 | cut -d/ -f1)"

@@ -28,7 +28,7 @@ that are stopped are updated and left stopped. The programs are taken one at a t
 restarted.
 
 Settings of helper.json (all optional): enabled (false), requireTotp (true), allowFirstInstall (false: only programs already installed), allowSystemHooks (false: a package that
-asks for an action on the system, the boot splash theme or the loading of Docker images, is refused), owner (JuanenRac), planValidMinutes (15), healthTimeoutS (40), minFreeMb (800), allowBundle (false), bundleMaxMb (512), bundleSettleS (15: how long after the last program everything must still be healthy). The progress is written in the format `hydra-fleet-update/1` that the server and Studio already read.
+asks for an action on the system, the boot splash theme or the loading of Docker images, is refused), owner (JuanenRac), planValidMinutes (15), healthTimeoutS (40), minFreeMb (800), githubTokenFile (none: a file under /etc/hydra-umc with a read-only token, for the limit of requests), allowBundle (false), bundleMaxMb (512), bundleSettleS (15: how long after the last program everything must still be healthy). The progress is written in the format `hydra-fleet-update/1` that the server and Studio already read.
 Standard library only.
 """
 from __future__ import annotations
@@ -72,7 +72,7 @@ ORDER = ["os-agent", "datalake", "twin", "swarm-sync", "telemetry-collector", "a
          "vla-engine", "semantic-planner", "safety-zones", "cognitive-node", "docs-qa", "hil-bridge", "production-reports", "node-healing", "local-technician",
          "job-dispatcher", "orchestrator", "voice-ui", "dashboard-ai", "studio", "base", "wifi-provision", "kiosk", "splash", "industrial-stack", "helper", "server"]
 DEFAULTS: dict[str, Any] = {"enabled": False, "requireTotp": True, "allowFirstInstall": False, "allowSystemHooks": False, "owner": "JuanenRac", "planValidMinutes": 15, "healthTimeoutS": 40,
-                            "minFreeMb": 800, "allowBundle": False, "bundleMaxMb": 512, "bundleSettleS": 15}
+                            "minFreeMb": 800, "allowBundle": False, "bundleMaxMb": 512, "bundleSettleS": 15, "githubTokenFile": ""}
 SECRET_TEXT = re.compile(r"(?i)((?:secret|token|passw(?:or)?d|passphrase|jwt|api[_-]?key)\w*\s*[=:]\s*)\S+")
 
 
@@ -100,6 +100,8 @@ def load_settings(path: Path) -> dict[str, Any]:
         elif isinstance(default, int) and not isinstance(default, bool) and isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 100000:
             settings[key] = value
         elif key == "owner" and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9-]{1,39}", value):
+            settings[key] = value
+        elif key == "githubTokenFile" and isinstance(value, str) and value.startswith("/etc/hydra-umc/"):
             settings[key] = value
     return settings
 
@@ -270,10 +272,8 @@ class Door:
 
 
 # ---- releases -------------------------------------------------------------------------------------------------------------------------------------------
-def http_json(url: str) -> Any:
-    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "hydra-umc-os-helper", "X-GitHub-Api-Version": "2022-11-28"})
-    with urllib.request.urlopen(request, timeout=20) as response:  # nosec - https://api.github.com only
-        return json.loads(response.read().decode("utf-8"))
+def http_json(url: str, cache: Path | None = None, token_file: str | None = None) -> Any:
+    return _beside("github_api").get_json(url, "hydra-umc-os-helper", cache=cache, token_file=token_file)
 
 
 def download(url: str, destination: Path) -> None:
@@ -326,6 +326,8 @@ class Helper:
                  fetch: Callable[[str, Path], None] = download, now: Callable[[], float] = time.time, free_mb: Callable[[], int] | None = None) -> None:
         self.device, self.settings, self.door, self.downloads = device, settings, door, downloads
         self.http, self.fetch, self.now = http, fetch, now
+        if http is http_json:
+            self.http = lambda url: http_json(url, door.private / "github-cache.json", settings.get("githubTokenFile") or None)
         self.free_mb = free_mb or (lambda: shutil.disk_usage(device.root if device.root.exists() else device.fsroot).free // 1048576)
         self.name = state.name
         state.parent.mkdir(parents=True, exist_ok=True)

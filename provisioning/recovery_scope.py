@@ -44,7 +44,8 @@ ALLOWED_MEMBER = re.compile(
     r"|var/lib/hydra-umc(?:-[A-Za-z0-9._-]+)?"
     r"|opt/hydra-umc/[A-Za-z0-9._-]+/data"
     r"|opt/hydra-umc/\.components/[A-Za-z0-9._-]+/state/data"
-    r"|etc/systemd/system/hydra-umc-[A-Za-z0-9._-]+\.service(?:\.d)?"
+    r"|etc/systemd/system/hydra-umc-[A-Za-z0-9._-]+\.(?:service(?:\.d)?|timer|path)"
+    r"|etc/sudoers\.d/[A-Za-z0-9_-]*hydra-umc[A-Za-z0-9_-]*"
     r"|etc/polkit-1/rules\.d/[A-Za-z0-9._-]*hydra-umc[A-Za-z0-9._-]*\.rules"
     r")(?:/.*)?$"
 )
@@ -66,7 +67,8 @@ def member_problem(name: str) -> str | None:
 def top_level_paths(root: Path) -> list[str]:
     found: list[str] = []
     for pattern in ("etc/hydra-umc", "etc/hydra-umc-*", "var/lib/hydra-umc", "var/lib/hydra-umc-*", "opt/hydra-umc/*/data",
-                    "etc/systemd/system/hydra-umc-*.service", "etc/systemd/system/hydra-umc-*.service.d", "etc/polkit-1/rules.d/*hydra-umc*.rules"):
+                    "etc/systemd/system/hydra-umc-*.service", "etc/systemd/system/hydra-umc-*.service.d", "etc/polkit-1/rules.d/*hydra-umc*.rules",
+                    "etc/systemd/system/hydra-umc-*.timer", "etc/systemd/system/hydra-umc-*.path", "etc/sudoers.d/*hydra-umc*"):
         for path in sorted(root.glob(pattern)):
             relative = path.relative_to(root).as_posix()
             if pattern == "opt/hydra-umc/*/data" and path.is_dir() and path.resolve() != root.resolve() / relative:

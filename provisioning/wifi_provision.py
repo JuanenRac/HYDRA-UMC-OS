@@ -181,13 +181,21 @@ class RealNetworkManager:
     failure - a caller never has to catch a bare `CalledProcessError` or
     `FileNotFoundError` (nmcli not installed) itself."""
 
-    def _run(self, *args: str) -> str:
+    def __init__(self, secrets_on_stdin: bool | None = None) -> None:
+        # off by default (nmcli --ask has not been tried on a CM5): HYDRA_UMC_WIFI_SECRETS_STDIN=1 keeps the password of the network out of the list of processes
+        self.secrets_on_stdin = os.environ.get("HYDRA_UMC_WIFI_SECRETS_STDIN") == "1" if secrets_on_stdin is None else secrets_on_stdin
+
+    def _run(self, *args: str, answer: str | None = None) -> str:
         # the reason of a failure reaches the setup page and last_join.json, and neither asks for the code: no password may be in it
         command, hidden = _described(args)
+        given: dict[str, str] = {}
+        if answer is not None:
+            given, hidden = {"input": answer + "\n"}, (*hidden, answer) if answer else hidden
         try:
             result = subprocess.run(
                 ["nmcli", *args], capture_output=True, text=True, timeout=NMCLI_TIMEOUT_S, check=False,
                 env={**os.environ, "LC_ALL": "C"},  # the words nmcli prints ("connected") are translated with the language of the system
+                **given,
             )
         except subprocess.TimeoutExpired:
             raise NmcliError(f"nmcli {command}: no answer in {NMCLI_TIMEOUT_S} s") from None  # its own message holds every argument
@@ -227,6 +235,9 @@ class RealNetworkManager:
         self._run("connection", "delete", "Hotspot")
 
     def connect(self, ifname: str, ssid: str, password: str) -> None:
+        if self.secrets_on_stdin and password:
+            self._run("--ask", "device", "wifi", "connect", ssid, "ifname", ifname, answer=password)
+            return
         self._run("device", "wifi", "connect", ssid, "password", password, "ifname", ifname)
 
     def scan(self, ifname: str) -> list[str]:

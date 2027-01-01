@@ -1,0 +1,16 @@
+# =============================================================================
+# HYDRA-UMC-OS - Daily backup
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+
+[Unit]
+Description=HYDRA-UMC encrypted backup: daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

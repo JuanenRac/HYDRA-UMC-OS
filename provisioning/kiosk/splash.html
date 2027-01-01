@@ -44,7 +44,7 @@ Chromium "connection refused" page instead of a working screen.
   var SERVER_ORIGIN = "http://localhost:3000";
   var STUDIO_URL = SERVER_ORIGIN + "/?skipSplash=true";
   var MIN_MS = 3500;
-  var MAX_MS = 20000;
+  var MAX_MS = 180000;  // a slow first start takes minutes; giving up early leaves a browser error page that never retries
   var start = Date.now();
   var handedOff = false;
 

@@ -24,6 +24,18 @@ def completed(stdout: str = "", stderr: str = "", code: int = 0):
     return mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
 
 
+class SecretsOnStdinTests(unittest.TestCase):
+    def test_with_the_switch_the_password_is_not_an_argument_and_is_not_in_the_error(self) -> None:
+        word = "sample-network-word"
+        with mock.patch.object(wifi.subprocess, "run", return_value=subprocess.CompletedProcess([], 4, "", f"no: {word}")) as run:
+            with self.assertRaises(wifi.NmcliError) as failed:
+                wifi.RealNetworkManager(secrets_on_stdin=True).connect("wlan0", "Home", word)
+        self.assertNotIn(word, run.call_args.args[0])
+        self.assertIn("--ask", run.call_args.args[0])
+        self.assertEqual(run.call_args.kwargs["input"], word + "\n")
+        self.assertNotIn(word, str(failed.exception))
+
+
 class RealNetworkManagerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.manager = wifi.RealNetworkManager()
