@@ -127,6 +127,7 @@ EOF
 ip netns exec "$CONTAINER" python3 -c "$LISTENER" 1883 8000 9999 &
 PIDS+=("$!")
 sleep 1
+ip netns exec "$HOST" nft delete table inet hydra_core   # the table of the step before also rules the ports Docker publishes
 expect "before the rules the outsider reaches a published port" "$OUTSIDER" 172.16.0.1 8000 open
 load --field 192.168.0.0/24 --clients 192.168.10.0/24
 expect "field reaches the published broker" "$FIELD" 192.168.0.1 1883 open
