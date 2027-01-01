@@ -111,12 +111,41 @@ def replace_link(target: Path, link: Path) -> None:
     os.replace(temporary, link)
 
 
+MARKER = "migrating"  # in the component folder while a migration runs: what is found with it was cut
+
+
+def recover_migration(root: Path, components: Path, name: str, say: Callable[[str], None] = print) -> bool:
+    """Undo a migration that was cut (power, a killed process): the folder of the program comes back with its state. False when there was none.
+    Nothing that holds a file of the state folders is ever removed."""
+    program, kept = root / name, root / f"{name}.premigration"
+    component = dr.Component(components, name)
+    marker = component.base / MARKER
+    if not marker.is_file():
+        return False
+    if program.is_symlink() and kept.is_dir():
+        program.unlink()
+    if not program.exists() and kept.is_dir():
+        os.replace(kept, program)
+    if not program.is_dir() or program.is_symlink():
+        raise LinkError(f"{name}: a migration was cut and the folder of the program cannot be put back; look at {root} and {component.base}", EXIT_UNDONE)
+    state = component.base / "state"
+    for folder in sorted(state.iterdir()) if state.is_dir() else []:
+        if (program / folder.name).exists():
+            raise LinkError(f"{name}: a migration was cut and {folder.name} is both in {program} and in {state}; look at them", EXIT_UNDONE)
+        shutil.move(str(folder), str(program / folder.name))
+    shutil.rmtree(component.base)
+    say(f"{name}: a migration that was cut is undone, the program runs from its folder again")
+    return True
+
+
 def migrate(root: Path, components: Path, name: str, *, apply: bool, settings: dict[str, Any], unit: str = "", run: Runner = lambda c, v: dr.run_command(c, v),
             say: Callable[[str], None] = print) -> dict[str, Any]:
     if not NAME.match(name):
         raise LinkError(f"{name!r} is not a program name")
     program = root / name
     component = dr.Component(components, name)
+    if apply:
+        recover_migration(root, components, name, say)
     if program.is_symlink():
         raise LinkError(f"refused: {name} is already a link")
     if not program.is_dir():
@@ -135,6 +164,7 @@ def migrate(root: Path, components: Path, name: str, *, apply: bool, settings: d
         raise LinkError("refused: the wiring is switched off (wiring.json: enabled)")
     values = {"unit": unit, "component": name, "root": str(root)}
     undo: list[Callable[[], None]] = []
+    failed_undo: list[str] = []
     stopped = False
     try:
         stopped = run(settings["stopCommand"], values)
@@ -142,12 +172,22 @@ def migrate(root: Path, components: Path, name: str, *, apply: bool, settings: d
             raise LinkError("the program could not be stopped", EXIT_UNDONE)
         release = component.releases / f"{version}-1"
         state = component.base / "state"
-        state.mkdir(parents=True)
-        undo.append(lambda: shutil.rmtree(component.base, ignore_errors=True))      # only what this call created (nothing of the program was inside yet)
+        component.base.mkdir(parents=True)
+        (component.base / MARKER).write_text(name + "\n", encoding="utf-8")   # first, so that a cut from here on is recognised
+        state.mkdir()
+
+        def remove_component() -> None:
+            # the last step of an undo: never when a step before it failed or when a file of the state is still inside
+            if failed_undo or any(path.is_file() for path in state.rglob("*")):
+                raise OSError(f"{component.base} is kept: the data of the program may be in {state}")
+            shutil.rmtree(component.base, ignore_errors=True)      # only what this call created
+
+        undo.append(remove_component)
+        # the long step, with the data still where the program expects it: a cut here loses nothing
+        shutil.copytree(program, release, symlinks=True, ignore=lambda folder, found: [d for d in found if d in names and Path(folder) == program])
         for d in names:
             shutil.move(str(program / d), str(state / d))
             undo.append(lambda d=d: shutil.move(str(state / d), str(program / d)) if (state / d).exists() else None)
-        shutil.copytree(program, release, symlinks=True)
         for d in names:
             relative_link(state / d, release / d)
         entry = {"release": release.name, "version": version, "sha256": "", "installedAt": dr.now_text()}
@@ -160,6 +200,7 @@ def migrate(root: Path, components: Path, name: str, *, apply: bool, settings: d
         started = run(settings["startCommand"], values)
         if not (started and wait_health(settings, values, run)):
             raise LinkError(f"{name} did not {'start' if not started else 'pass the health check'} from its link; everything was put back", EXIT_UNDONE)
+        (component.base / MARKER).unlink()
         plan["applied"] = True
         say(f"{name} {version} now runs from {component.link}")
         return plan
@@ -168,12 +209,16 @@ def migrate(root: Path, components: Path, name: str, *, apply: bool, settings: d
             try:
                 step()
             except OSError as problem:
+                failed_undo.append(str(problem))
                 say(f"could not undo a step ({problem}); look at {root} and {components}")
         if stopped:
             run(settings["startCommand"], values)
+        outcome = f"NOT everything was put back: look at {component.base} and {program}" if failed_undo else "everything was put back"
         if isinstance(failure, LinkError):
+            if failed_undo:
+                raise LinkError(f"{failure} - {outcome}", EXIT_UNDONE) from failure
             raise
-        raise LinkError(f"{name}: {failure}; everything was put back", EXIT_UNDONE) from failure
+        raise LinkError(f"{name}: {failure}; {outcome}", EXIT_UNDONE) from failure
 
 
 def wait_health(settings: dict[str, Any], values: dict[str, str], run: Runner, tries: int = 5, sleep: Callable[[float], None] = time.sleep) -> bool:

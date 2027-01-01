@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -49,6 +50,12 @@ SAMPLE = os.urandom(32).hex()  # a throwaway value made for this run; it lives o
 config = si.load_config(ROOT / "config" / "service_identity.json")
 check("the shipped configuration names at least the three pilot services", {"cognitive-node", "vision-node", "vla-engine"} <= set(config["services"]), True)
 check("every service has its own variable", len({e["environment"] for e in config["services"].values()}), len(config["services"]))
+
+for name, entry in sorted(config["services"].items()):
+    installer = ROOT / "provisioning" / f"install_{name.replace('-', '_')}.sh"
+    account = re.search(r'^SVC_USER="([a-z0-9-]+)"', installer.read_text(encoding="utf-8"), re.M) if installer.is_file() else None
+    if account:
+        check(f"{name}: the group of the key is the one its installer creates", entry["group"], account.group(1))
 
 with tempfile.TemporaryDirectory() as directory:
     base = Path(directory)

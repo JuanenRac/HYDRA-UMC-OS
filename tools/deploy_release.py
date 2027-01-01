@@ -191,6 +191,12 @@ class Component:
         return self.releases / entry["release"]
 
 
+def answers_healthy(status: int) -> bool:
+    """The one rule of the installers and the updaters for "the service is up": an answer below 400, or 401 / 403 (a route that asks who is
+    calling is up; the probe has no credential). The same rule as provisioning/ab_health.py."""
+    return 200 <= status < 400 or status in (401, 403)
+
+
 def run_command(template: str, values: dict[str, str], timeout: float = 120) -> bool:
     if not template:
         return True

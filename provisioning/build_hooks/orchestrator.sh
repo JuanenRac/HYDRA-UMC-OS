@@ -6,7 +6,7 @@
 # =============================================================================
 # Compiles the Rust program on the device and installs the binary.
 # Sourced by provisioning/install_orchestrator.sh as root, after the service user and $TARGET exist and before the shared copy step;
-# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $SVC_USER and $HERE of the installer. Safe to run again.
+# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $STAGE (where program files go, never $TARGET), $SVC_USER and $HERE of the installer. Safe to run again.
 
 [[ -f "$SOURCE/Cargo.toml" ]] || { echo "HYDRA-UMC-ORCHESTRATOR source is incomplete: $SOURCE" >&2; exit 2; }
 if ! command -v cargo >/dev/null; then
@@ -17,7 +17,7 @@ command -v cargo >/dev/null || { echo "cargo installed but still not on PATH." >
 source "$HERE/rust_toolchain.sh"
 require_rust "$SOURCE" HYDRA-UMC-ORCHESTRATOR
 hydra_cargo_in "$SOURCE" build --release --locked   # as the owner of the checkout, never as root (deploy_lib.sh)
-install -m 0755 -o root -g root "$SOURCE/target/release/hydra-umc-orchestrator" "$TARGET/hydra-umc-orchestrator"
+install -m 0755 -o root -g root "$SOURCE/target/release/hydra-umc-orchestrator" "$STAGE/hydra-umc-orchestrator"
 
 # The camera that tells whether a part is held. Which camera watches which robot and the classes of the model cannot be guessed, so it is set up
 # only when they are given: HYDRA_UMC_GRASP_ROBOTS="arm-1=http://127.0.0.1:8094 arm-2=http://..." and HYDRA_UMC_GRASP_HELD_LABEL=part_held

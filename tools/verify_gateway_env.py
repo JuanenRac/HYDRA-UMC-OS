@@ -56,7 +56,7 @@ def values(text: str) -> dict[str, str]:
 text, passwords = ge.build_env()
 env = values(text)
 check("GATEWAY_JWT_SECRET is 64 hex characters (the gateway wants 32+)", len(env["GATEWAY_JWT_SECRET"]), 64)
-check("a new file points the broker at the folder of its certificates", env["MQTT_TLS_DIR"], "/etc/hydra-umc/tls")
+check("a new file points the broker at the folder of its certificates", env["MQTT_TLS_DIR"], "/etc/hydra-umc/tls/broker")
 check("the folder can be chosen", values(ge.build_env("/srv/tls")[0])["MQTT_TLS_DIR"], "/srv/tls")
 credentials = json.loads(env["MQTT_AUTH_JSON"])
 rules = json.loads(env["MQTT_ACL_JSON"])

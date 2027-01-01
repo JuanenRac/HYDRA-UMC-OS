@@ -109,6 +109,19 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(len(kept), 1)
         self.assertEqual((kept[0] / "old.txt").read_text(encoding="utf-8"), "old")
 
+    def test_an_extraction_that_fails_leaves_the_directory_in_use_where_it_is(self) -> None:
+        live = self.work / "live"
+        live.mkdir()
+        (live / "old.txt").write_text("old", encoding="utf-8")
+        shim = self.work / "full-disk.sh"
+        shim.write_text('tar() { case "$1" in -x*) cat >/dev/null; return 2;; esac; command tar "$@"; }\n', encoding="utf-8", newline="\n")
+        result = subprocess.run([BASH, RESTORE, "--file", str(self.archive), "--data-dir", str(live), "--passphrase-file", str(self.passfile), "--apply"],
+                                env={**env(), "BASH_ENV": shim.as_posix()}, capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nothing was changed", result.stderr)
+        self.assertEqual((live / "old.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual(list(self.work.glob("live.before-restore-*")), [])
+
     def test_a_wrong_passphrase_is_refused_and_nothing_is_written(self) -> None:
         result = self.restore("restored", self.wrong, "--apply")
         self.assertNotEqual(result.returncode, 0)

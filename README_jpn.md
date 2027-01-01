@@ -19,7 +19,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Platform-Raspberry%20Pi%20OS%20%7C%20CM5-red.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Services-systemd%20%7C%20udev-orange.svg" alt="Services">
   <img src="https://img.shields.io/badge/Stack-Debian%20%7C%20Python%20%7C%20Shell-blueviolet.svg" alt="Stack">
-  <img src="https://img.shields.io/badge/Tests-266%20passing-2ea44f.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-270%20passing-2ea44f.svg" alt="Tests">
   <img src="https://img.shields.io/badge/Version-0.7.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
@@ -38,7 +38,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | バージョン | `0.7.3` |
 | 成熟度 | 機能する |
-| テスト | 266 (`python -m unittest discover -s agent/tests`) |
+| テスト | 270 (`python -m unittest discover -s agent/tests`) |
 | 技術 | Raspberry Pi OS ARM64 / Debian/apt / systemd / udev / NetworkManager |
 | 対象 | HYDRA-UMC セルの Raspberry Pi CM5 |
 | 実機での確認 | ベンチ環境で動作：この README の正直さの確認に、どの部分が実機で動いたかが書かれています |
@@ -54,7 +54,7 @@ GPL-3.0-or-later - see LICENSE
 | 領域 | 状態 | ここでの意味 |
 |---|---|---|
 | ソフトウェア | 🟡 | 主な目的では動作します。足りない点はこの README の正直さの確認に書かれています |
-| テスト | 🟢 | 自動テスト 266 件。変更のたびに実行されます |
+| テスト | 🟢 | 自動テスト 270 件。変更のたびに実行されます |
 | 実機 | 🟡 | ベンチ環境で動作：この README の正直さの確認に、どの部分が実機で動いたかが書かれています |
 | 連携 | 🟡 | メッセージとルートは SDK の共通契約に照らして検証されていますが、実機と一緒に動かしたことはありません |
 | セキュリティ | 🟠 | 一部の保護（トークン、受け付ける内容の制限）はありますが、すべてがテストで網羅されているわけではなく、プロジェクト外のレビューもありません |
@@ -72,7 +72,7 @@ Raspberry Pi カーネル、systemd、NetworkManager、libcamera、またはベ�
 構成、サービス ライフサイクル、ローカル ID、診断、ビジュアル
 ブランド化、および HYDRA-UMC コンポーネントの更新の調整。
 
-**正直な現状確認 - 実際に今動くもの:** 読み取り専用のデバイスエージェント（`agent/src/hydra_umc_os/agent.py`: `DeviceDescriptor`/`HealthReport`、温度・ストレージ・ネットワークのチェック、設定プロファイルの読み込み）は本物であり、テスト済みです（13件のユニットテスト、`agent/tests/test_agent.py`、`python -m unittest discover`）。`provisioning/preflight_cm5.py` は、2回実行して出力を比較する実際のテスト（`tools/verify_preflight_idempotent.py`）により冪等かつ副作用がないことが検証されており、さらに5件の実際のネガティブパスチェック（`tools/verify_preflight_negative.py`）もあります。`provisioning/rollback.py` のバックアップ/復元メカニズムは、実際の部分的失敗シナリオを含む8件の実際のチェックで検証されています（`tools/verify_rollback.py`）。`provisioning/wifi_provision.py` のAPモード・フォールバック状態機械は、偽のNetworkManagerに対する46件の実際のチェックで検証されており、その中には実際のループバックソケット上での本物のエンドツーエンドHTTPラウンドトリップも含まれます（`tools/verify_wifi_provision.py`）- これら3つはいずれも検証にroot権限や物理的なCM5を必要としません。これまでに検証されていないもの: 実機のCM5ハードウェアそのものです。`image-builder/` は現時点ではドキュメントのみです（再現性に関するメモのREADMEで、まだイメージ組み立てコードはありません）。`packages/debian/` には `hydra-umc-platform-base` パッケージのメンテナースクリプトと著作権ファイルがあり、`tools/build_deb.py` がそれを実際の `.deb` にビルドし（純粋な Python で dpkg 不要、毎回同じバイト列）、`tools/verify_deb_package.py` が読み戻して検証します。実際の CM5 にはまだインストールされていません。これまでに実際に出荷されたものの詳細は `CHANGELOG.md` を、ここで検証済みのものと物理ハードウェアが依然として必要なものとの正確な境界線は `docs/CM5_SOFTWARE_READINESS.md` を参照してください。
+**正直な現状確認 - 実際に今動くもの:** 読み取り専用のデバイスエージェント（`agent/src/hydra_umc_os/agent.py`: `DeviceDescriptor`/`HealthReport`、温度・ストレージ・ネットワークのチェック、設定プロファイルの読み込み）は本物であり、テスト済みです（13件のユニットテスト、`agent/tests/test_agent.py`、`python -m unittest discover`）。`provisioning/preflight_cm5.py` は、2回実行して出力を比較する実際のテスト（`tools/verify_preflight_idempotent.py`）により冪等かつ副作用がないことが検証されており、さらに5件の実際のネガティブパスチェック（`tools/verify_preflight_negative.py`）もあります。`provisioning/rollback.py` のバックアップ/復元メカニズムは、実際の部分的失敗シナリオを含む10件の実際のチェックで検証されています（`tools/verify_rollback.py`）。`provisioning/wifi_provision.py` のAPモード・フォールバック状態機械は、偽のNetworkManagerに対する46件の実際のチェックで検証されており、その中には実際のループバックソケット上での本物のエンドツーエンドHTTPラウンドトリップも含まれます（`tools/verify_wifi_provision.py`）- これら3つはいずれも検証にroot権限や物理的なCM5を必要としません。これまでに検証されていないもの: 実機のCM5ハードウェアそのものです。`image-builder/` は現時点ではドキュメントのみです（再現性に関するメモのREADMEで、まだイメージ組み立てコードはありません）。`packages/debian/` には `hydra-umc-platform-base` パッケージのメンテナースクリプトと著作権ファイルがあり、`tools/build_deb.py` がそれを実際の `.deb` にビルドし（純粋な Python で dpkg 不要、毎回同じバイト列）、`tools/verify_deb_package.py` が読み戻して検証します。実際の CM5 にはまだインストールされていません。これまでに実際に出荷されたものの詳細は `CHANGELOG.md` を、ここで検証済みのものと物理ハードウェアが依然として必要なものとの正確な境界線は `docs/CM5_SOFTWARE_READINESS.md` を参照してください。
 
 **ローカル画面は一度に一つだけ:** 設定 `HYDRA_LOCAL_SCREEN`（既定は `hdmi`、ほかに `dsi` と `none`。`provisioning/install_kiosk.sh --screen <値>` で `/etc/hydra-umc/local-screen.conf` に保存）が `tty1` の持ち主を決めます。このリポジトリの HDMI キオスク、HYDRA-UMC-DSI のアプリ、または誰も使わない、のいずれかで、2 つのキオスクが同時にコンソールを取り合うことはありません。`docs/CM5_PROVISIONING.md` を参照してください。スタブで試験済みで、実機の CM5 では実行していません。
 
@@ -107,7 +107,7 @@ PYTHONPATH=agent/src python3 -m unittest discover -s agent/tests
 
 ## 🧪 テスト
 
-`python -m unittest discover -s agent/tests` で自動テスト 266 件を実行します。 ハードウェアも、このマシンの外にあるものも必要ありません。
+`python -m unittest discover -s agent/tests` で自動テスト 270 件を実行します。 ハードウェアも、このマシンの外にあるものも必要ありません。
 
 CI は `HYDRA_UMC_CI=1 python tools/ci_validate.py` を実行し、マニフェスト、文書、8 つの README、図を検査します。
 

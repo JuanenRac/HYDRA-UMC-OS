@@ -52,10 +52,12 @@ if ! id -u "$STREAMER_USER" >/dev/null 2>&1; then
   useradd --system --home "$TARGET" --no-create-home --shell /usr/sbin/nologin "$STREAMER_USER"
 fi
 install -d -o root -g root -m 0755 "$TARGET"
-rm -rf "$TARGET/src"
-cp -a "$SOURCE/src" "$TARGET/"
-chown -R root:root "$TARGET/src"
-chmod -R go-w "$TARGET/src"
+hydra_stage_new "$TARGET"
+cp -a "$SOURCE/src" "$STAGE/"
+chown -R root:root "$STAGE/src"
+chmod -R go-w "$STAGE/src"
+install -m 0644 "$SOURCE/hydra-umc.project.json" "$STAGE/hydra-umc.project.json"
+hydra_stage_switch "$TARGET"
 install -d -o root -g root -m 0755 /etc/hydra-umc/cameras
 install -m 0644 "$SOURCE/systemd/hydra-umc-vision-streamer@.service" /etc/systemd/system/hydra-umc-vision-streamer@.service
 # Real bug found live: every install_*.sh here updated the deployed
@@ -64,9 +66,8 @@ install -m 0644 "$SOURCE/systemd/hydra-umc-vision-streamer@.service" /etc/system
 # reads THIS file for name/version/maturity/family, so every one of
 # them kept reporting whatever version happened to be here from the
 # very first install, forever, no matter how many real updates
-# followed. Copied last, right before the reload, so it always
+# followed. It goes in with the program (the switch above), so it always
 # reflects the exact SOURCE that was actually just installed.
-install -m 0644 "$SOURCE/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"
 systemctl daemon-reload
 # Keep the new program, restart the unit if it runs, check its health and put the old program back if it does not come back.
 deploy_finish HYDRA-UMC-VISION-STREAMER "$TARGET"

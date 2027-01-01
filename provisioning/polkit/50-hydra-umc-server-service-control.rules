@@ -32,7 +32,9 @@ polkit.addRule(function (action, subject) {
   if (verb !== "start" && verb !== "stop" && verb !== "restart") return;
   if (unit === "hydra-umc-wifi-provision.service" || unit === "hydra-umc-agent.service") return;
   // nor the units that guard the machine or carry out an update as root: stopping the firewall unit deletes its table
-  if (/^hydra-umc-(firewall|fleet)[a-z0-9-]*\.service$/.test(unit)) return;
+  if (/^hydra-umc-(firewall|fleet|helper)[a-z0-9-]*\.service$/.test(unit)) return;
+  // the units that keep people and the machine safe may be started and restarted, never stopped from the panel
+  if (verb === "stop" && /^hydra-umc-(safety-zones|safety-observer|spi-bridge|ab-health)\.service$/.test(unit)) return;
   if (/^hydra-umc-[a-z0-9-]+\.service$/.test(unit)) {
     return polkit.Result.YES;
   }

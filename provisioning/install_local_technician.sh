@@ -65,11 +65,15 @@ echo " ==============================================================="
 command -v python3 >/dev/null || { echo "HYDRA-UMC-LOCAL-TECHNICIAN requires python3." >&2; exit 2; }
 
 install -d -o root -g root -m 0755 "$TARGET"
-rm -rf "$TARGET/src" "$TARGET/contracts"
-cp -a "$SOURCE/src" "$TARGET/"
-cp -a "$SOURCE/contracts" "$TARGET/"
-chown -R root:root "$TARGET/src" "$TARGET/contracts"
-chmod -R go-w "$TARGET/src" "$TARGET/contracts"
+# shellcheck source=deploy_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/deploy_lib.sh"
+hydra_stage_new "$TARGET"
+cp -a "$SOURCE/src" "$STAGE/"
+cp -a "$SOURCE/contracts" "$STAGE/"
+chown -R root:root "$STAGE/src" "$STAGE/contracts"
+chmod -R go-w "$STAGE/src" "$STAGE/contracts"
+install -m 0644 "$SOURCE/hydra-umc.project.json" "$STAGE/hydra-umc.project.json"
+hydra_stage_switch "$TARGET"
 cat >/usr/local/bin/hydra-umc-local-technician <<'EOF'
 #!/usr/bin/env sh
 export PYTHONPATH=/opt/hydra-umc/local-technician/src
@@ -135,6 +139,5 @@ else
   fi
   echo "Result signing: OFF (--no-signing). To switch it on: rerun without --no-signing. A key file that exists is kept."
 fi
-install -m 0644 "$SOURCE/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"
 echo "Local-Technician installed - a real CLI (hydra-umc-local-technician), no standing service yet."
 echo "Try: hydra-umc-local-technician --help"

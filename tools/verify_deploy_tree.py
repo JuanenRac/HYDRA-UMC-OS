@@ -10,9 +10,12 @@ and the shell steps of an installer do all of that through a fake `systemctl` an
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +24,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = Path(__file__).resolve().parent
@@ -489,6 +493,129 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(calls[0][calls[0].index("--unit") + 1], "hydra-umc-twin.service")
         self.assertEqual(calls[0][calls[0].index("--health-url") + 1], "http://127.0.0.1:8111/health")
         self.assertEqual(calls[1][-2:], ["status", "twin"])
+
+
+class HealthRuleTests(unittest.TestCase):
+    def test_a_route_that_asks_who_is_calling_is_up_for_every_updater(self) -> None:
+        for code, up in ((200, True), (401, True), (403, True), (404, False), (500, False), (0, False)):
+            self.assertEqual(dr.answers_healthy(code), up, code)
+        for code, up in ((401, True), (403, True), (404, False), (503, False)):
+            server, url = serve(code)
+            try:
+                self.assertEqual(dt.http_ok(url + "/health"), up, code)
+            finally:
+                server.shutdown()
+                server.server_close()
+        for name in ("tools/fleet_update.py", "tools/package_install.py", "provisioning/verify_cm5_runtime.sh"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            self.assertTrue("answers_healthy(code)" in text or "401" in text, name)
+
+
+class StageTests(unittest.TestCase):
+    """The new program is prepared apart and put in place with renames: nothing short of the switch changes the program in use."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.target = Path(self.tmp.name) / "server"
+        for relative, text in (("src/main.py", "old"), ("src/gone.py", "old only"), ("data/db.sqlite", "rows"), ("notes.txt", "kept")):
+            path = self.target / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+    def prepare(self) -> Path:
+        stage = dt.new_stage(self.target)
+        (stage / "src").mkdir()
+        (stage / "src" / "main.py").write_text("new", encoding="utf-8")
+        (stage / "hydra-umc.project.json").write_text('{"version": "0.2.0"}', encoding="utf-8")
+        return stage
+
+    def test_preparing_leaves_the_program_in_use_as_it_is(self) -> None:
+        before = dt.tree_digest(dt.payload(self.target, dt.STATE_DIRS))
+        self.prepare()  # a cut or a failed build ends here
+        self.assertEqual(dt.tree_digest(dt.payload(self.target, dt.STATE_DIRS)), before)
+        self.assertEqual((self.target / "src" / "main.py").read_text(encoding="utf-8"), "old")
+
+    def test_the_switch_replaces_whole_entries_and_leaves_the_rest(self) -> None:
+        self.prepare()
+        self.assertEqual(dt.switch(self.target), ["hydra-umc.project.json", "src"])
+        self.assertEqual((self.target / "src" / "main.py").read_text(encoding="utf-8"), "new")
+        self.assertFalse((self.target / "src" / "gone.py").exists())
+        self.assertEqual((self.target / "notes.txt").read_text(encoding="utf-8"), "kept")
+        self.assertEqual((self.target / "data" / "db.sqlite").read_text(encoding="utf-8"), "rows")
+        self.assertFalse((self.target / dt.STAGE_DIR).exists())
+        self.assertFalse((self.target / dt.ASIDE_DIR).exists())
+
+    def test_a_rename_that_fails_puts_every_earlier_entry_back(self) -> None:
+        stage = self.prepare()
+        real = os.replace
+        calls = []
+
+        def failing(source, destination):
+            calls.append(source)
+            if Path(source) == stage / "src":
+                raise PermissionError("denied")
+            real(source, destination)
+
+        with mock.patch.object(dt.os, "replace", failing), self.assertRaisesRegex(dt.DeployError, "as it was"):
+            dt.switch(self.target)
+        self.assertEqual((self.target / "src" / "main.py").read_text(encoding="utf-8"), "old")
+        self.assertFalse((self.target / "hydra-umc.project.json").exists())
+
+    def test_what_a_cut_left_is_removed_and_a_state_folder_is_never_replaced(self) -> None:
+        stage = dt.new_stage(self.target)
+        (stage / "half").write_text("x", encoding="utf-8")
+        self.assertEqual(list(dt.new_stage(self.target).iterdir()), [])
+        with self.assertRaisesRegex(dt.DeployError, "empty"):
+            dt.switch(self.target)
+        (self.target / dt.STAGE_DIR / "data").mkdir()
+        with self.assertRaisesRegex(dt.DeployError, "must not replace data"):
+            dt.switch(self.target)
+        self.assertEqual((self.target / "data" / "db.sqlite").read_text(encoding="utf-8"), "rows")
+
+    def test_the_commands_of_the_installers(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(dt.main(["stage", "--target", str(self.target)]), 0)
+            (self.target / dt.STAGE_DIR / "src").mkdir()
+            self.assertEqual(dt.main(["switch", "--target", str(self.target)]), 0)
+            self.assertEqual(dt.main(["switch", "--target", str(self.target)]), dt.EXIT_REFUSED)
+
+    def test_no_installer_writes_program_files_over_the_ones_in_use(self) -> None:
+        over = re.compile(r'^\s*(?:run )?(?:rm -rf|cp |install -m|install -d -o root|.*go" build -o|.*GO_BIN" build -o).*"\$TARGET/(?!data|models|workspace)')
+        scripts = [*sorted((ROOT / "provisioning").glob("install_*.sh")), *sorted((ROOT / "provisioning" / "build_hooks").glob("*.sh"))]
+        found = [f"{script.name}: {line.strip()}" for script in scripts if script.name != "install_wifi_provision.sh"
+                 for line in script.read_text(encoding="utf-8").splitlines() if over.match(line)]
+        self.assertEqual(found, [])
+
+
+@unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "the shell steps need bash and a posix host")
+class StageShellTests(unittest.TestCase):
+    """hydra_stage_new / hydra_stage_switch of deploy_lib.sh, in a temporary folder."""
+
+    def run_installer(self, middle: str) -> tuple[subprocess.CompletedProcess, Path]:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        target = Path(tmp.name) / "server"
+        (target / "dist").mkdir(parents=True)
+        (target / "dist" / "app.js").write_text("old", encoding="utf-8")
+        script = Path(tmp.name) / "install_z.sh"
+        script.write_text(
+            "set -euo pipefail\n"
+            f'source "{ROOT / "provisioning" / "deploy_lib.sh"}"\n'
+            f'TARGET="{target}"\nhydra_stage_new "$TARGET"\nmkdir "$STAGE/dist"; printf new > "$STAGE/dist/app.js"\n'
+            f'{middle}\nhydra_stage_switch "$TARGET"\n', encoding="utf-8")
+        env = {**os.environ, "HYDRA_UMC_DEPLOY_TOOL": str(HERE / "deploy_tree.py")}
+        return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=60), target
+
+    def test_a_build_that_fails_leaves_the_program_in_use(self) -> None:
+        done, target = self.run_installer("false  # npm ci without network")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual((target / "dist" / "app.js").read_text(encoding="utf-8"), "old")
+
+    def test_a_complete_build_is_switched_in(self) -> None:
+        done, target = self.run_installer("true")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((target / "dist" / "app.js").read_text(encoding="utf-8"), "new")
 
 
 @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "the shell steps need bash and a posix host")

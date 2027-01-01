@@ -390,8 +390,22 @@ def inventory(env: Env) -> dict[str, Any]:
     return {"installers": installers, "repos": repos, "installed": installed}
 
 
+def rate_limit_reset(problem: BaseException) -> int | None:
+    """When GitHub refused because the limit of requests is used up: the time (epoch seconds) it renews, 0 when it is not said; None for any other failure."""
+    if not isinstance(problem, urllib.error.HTTPError) or problem.code not in (403, 429):
+        return None
+    headers = problem.headers or {}
+    if problem.code == 403 and headers.get("x-ratelimit-remaining") != "0":
+        return None
+    reset = str(headers.get("x-ratelimit-reset") or "")
+    return int(reset) if reset.isdigit() else 0
+
+
 def latest_release(env: Env, repo: str) -> dict[str, Any] | None:
     owner = str(env.config["owner"])
+    if getattr(env, "rate_limited", None) is not None:
+        env.limited_repos.add(repo)     # asking again would only get the same refusal
+        return None
     try:
         data = env.http(f"https://api.github.com/repos/{owner}/{repo}/releases/latest")
         if not isinstance(data, dict) or not data.get("tag_name") or data.get("draft") or data.get("prerelease"):
@@ -402,7 +416,11 @@ def latest_release(env: Env, repo: str) -> dict[str, Any] | None:
         commit = env.http(f"https://api.github.com/repos/{owner}/{repo}/commits/{tag}")
         sha = commit.get("sha") if isinstance(commit, dict) else None
         return {"tag": tag, "sha": sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None, "assets": [a.get("name", "") for a in data.get("assets", []) if isinstance(a, dict)]}
-    except (OSError, ValueError, urllib.error.URLError):
+    except (OSError, ValueError, urllib.error.URLError) as problem:
+        reset = rate_limit_reset(problem)
+        if reset is not None:
+            env.rate_limited = reset
+            env.limited_repos.add(repo)
         return None
 
 
@@ -466,6 +484,7 @@ def unit_state(env: Env, unit: str) -> str:
 
 
 def make_plan(env: Env, include_inactive: bool = False, only: set[str] | None = None) -> dict[str, Any]:
+    env.rate_limited, env.limited_repos = None, set()
     inv = inventory(env)
     cache: dict[str, Any] = {}
 
@@ -524,10 +543,16 @@ def make_plan(env: Env, include_inactive: bool = False, only: set[str] | None = 
     rows.sort(key=lambda r: (rank.get(r["name"], len(rank) - 2), r["name"]))
     for index, row in enumerate(rows):
         row["order"] = index
+    notice = ""
+    if env.rate_limited is not None:
+        notice = "GitHub's limit of requests is used up" + (f"; it renews at {iso(env.rate_limited)}" if env.rate_limited else "; try again later")
+        for row in rows:
+            if row["repo"] in env.limited_repos and row["latest"] is None:
+                row["detail"] = notice
     releases = {repo: rel for repo, rel in cache.items() if rel}
     return {"schema": SCHEMA, "id": f"{int(env.now())}", "mode": "plan", "state": "planned", "startedAt": iso(env.now()), "updatedAt": iso(env.now()), "pid": os.getpid(),
             "disk": {"rootFreeMb": env.free_mb(str(env.root)), "workspaceFreeMb": env.free_mb(str(env.workspace))},
-            "requireSignedTags": bool(env.config["requireSignedTags"]), "services": rows, "releases": releases, "error": "", "stoppedAt": ""}
+            "requireSignedTags": bool(env.config["requireSignedTags"]), "services": rows, "releases": releases, "error": "", "stoppedAt": "", "notice": notice}
 
 
 # ---- applying ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -603,7 +628,7 @@ def fetch_tag(env: Env, row: dict[str, Any], repo: str, release: dict[str, Any])
     if rc != 0 or not release.get("sha") or commit != release["sha"]:
         raise StepFailed("tag_mismatch", f"the tag {release['tag']} of {repo} is not the commit GitHub gives for it")
     if needs_signed_tag(env, row):
-        if env.sh(["git", "-C", path, *signer_options(env), "verify-tag", release["tag"]], 60)[0] != 0:
+        if env.sh(["git", "-C", path, *signer_options(env), "verify-tag", release["tag"]], 60)[0] != 0 or not tag_names_itself(env, path, release["tag"]):
             raise StepFailed("tag_unsigned", f"the tag {release['tag']} of {repo} does not verify")
     status = [ln for ln in env.sh(["git", "-C", path, "status", "--porcelain"], 60)[1].splitlines() if ln.strip()]
     locks = lock_files_only(status) if env.config.get("stashLockFiles", True) else []
@@ -615,6 +640,12 @@ def fetch_tag(env: Env, row: dict[str, Any], repo: str, release: dict[str, Any])
     if env.sh(["git", "-C", path, "checkout", "-q", "--detach", release["tag"]], 120)[0] != 0:
         raise StepFailed("checkout_failed", f"git checkout in {repo}")
     return previous
+
+
+def tag_names_itself(env: Env, path: str, tag: str) -> bool:
+    """`git verify-tag` checks the signature of the object, not the name it is published under: the `tag` line inside must be that name."""
+    rc, out = env.sh(["git", "-C", path, "cat-file", "tag", f"refs/tags/{tag}"], 30)
+    return rc == 0 and f"tag {tag}" in out.replace("\r", "").split("\n\n", 1)[0].splitlines()
 
 
 INSTALLER_TAG = re.compile(r"v?\d+(\.\d+){1,4}")
@@ -641,7 +672,7 @@ def verify_installer_checkout(env: Env) -> str:
     changed = [ln for ln in env.sh(["git", "-C", path, "status", "--porcelain", "--untracked-files=no"], 60)[1].splitlines() if ln.strip()]
     if changed:
         raise StepFailed("installer_checkout_dirty", "the checkout of HYDRA-UMC-OS that holds the installers has changed files")
-    if env.sh(["git", "-C", path, *signer_options(env), "verify-tag", tags[0]], 60)[0] != 0:
+    if env.sh(["git", "-C", path, *signer_options(env), "verify-tag", tags[0]], 60)[0] != 0 or not tag_names_itself(env, path, tags[0]):
         raise StepFailed("tag_unsigned", f"the tag {tags[0]} of the checkout of HYDRA-UMC-OS that holds the installers does not verify")
     return tags[0]
 
@@ -782,7 +813,7 @@ def verify(env: Env, row: dict[str, Any], want: str) -> None:
             ok = True
             if row.get("port") and row.get("health"):
                 code = env.health(f"http://127.0.0.1:{row['port']}{row['health']}")
-                ok = 200 <= code < 400
+                ok = 200 <= code < 400 or code in (401, 403)  # a route that asks who is calling is up (deploy_release.answers_healthy)
             if ok:
                 break
         env.sleep(5)

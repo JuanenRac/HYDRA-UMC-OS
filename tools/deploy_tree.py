@@ -22,6 +22,9 @@ guarantees without moving anything the units point at:
   when the restart fails or the health check does not pass within the time, the copy kept by `begin` is put back, the unit is restarted on it, and the exit status is 3.
 * `rollback` puts the previous release back (restart and health check as above).
 
+An installer does not write over the program in use: `stage --target T` makes `T/.incoming`, the installer prepares the new program there (copies, builds, `npm ci`) and
+`switch --target T` puts each prepared entry in place with a rename. Both work without a release root.
+
 The folders `data`, `models` and `workspace` are never copied, replaced or removed: a program keeps its state across releases. Releases are kept under `--root` (the lib puts them in
 `/opt/hydra-umc/.releases`, outside every target). The settings are those of `<root>/deploy.json` (see deploy_release.py): `keep`, `healthTimeoutS`, `healthIntervalS`, `restartCommand`
 (by default `systemctl try-restart {unit}`), `healthCommand`, and here also `restartOnDeploy` (true) and `rollbackOnFailure` (true); the command line wins.
@@ -56,6 +59,8 @@ DeployError = dr.DeployError
 EXIT_REFUSED = dr.EXIT_REFUSED
 EXIT_ROLLED_BACK = dr.EXIT_ROLLED_BACK
 STATE_DIRS = ("data", "models", "workspace")
+STAGE_DIR = ".incoming"  # inside the target (same filesystem): where an installer prepares the new program
+ASIDE_DIR = ".previous"  # inside the target: what the switch moved out of the way, removed when it ends
 DEFAULT_RESTART = "systemctl try-restart {unit}"
 DEFAULT_RELOAD = "systemctl daemon-reload"
 DEFAULT_UNIT_DIR = "/etc/systemd/system"
@@ -90,7 +95,8 @@ def payload(target: Path, state_dirs: tuple[str, ...]) -> list[Path]:
     """The top-level entries of the target that belong to a release: everything but the state folders."""
     if not target.is_dir():
         return []
-    return sorted((entry for entry in target.iterdir() if entry.name not in state_dirs), key=lambda entry: entry.name)
+    skipped = (*state_dirs, STAGE_DIR, ASIDE_DIR)
+    return sorted((entry for entry in target.iterdir() if entry.name not in skipped), key=lambda entry: entry.name)
 
 
 def tree_digest(entries: list[Path]) -> str:
@@ -171,6 +177,55 @@ def restore(release: Path, target: Path, state_dirs: tuple[str, ...]) -> None:
         raise DeployError(f"the earlier release could not be put back: {error}") from error
     finally:
         shutil.rmtree(aside, ignore_errors=True)
+
+
+def new_stage(target: Path) -> Path:
+    """Make the empty folder in which an installer prepares the new program. What a cut installation left behind is removed."""
+    stage = target / STAGE_DIR
+    for left in (stage, target / ASIDE_DIR):
+        if left.is_symlink() or left.is_file():
+            left.unlink()
+        elif left.is_dir():
+            shutil.rmtree(left)
+    stage.mkdir(mode=0o755, parents=True)
+    os.chmod(stage, 0o755)
+    return stage
+
+
+def switch(target: Path, state_dirs: tuple[str, ...] = STATE_DIRS) -> list[str]:
+    """Put every entry of the stage in the place of the entry of the same name in the target, one rename each. The program is complete before the first
+    rename, so a cut can only fall between two renames, never in the middle of a copy. When a rename fails everything is moved back."""
+    stage = target / STAGE_DIR
+    aside = target / ASIDE_DIR
+    if not stage.is_dir() or stage.is_symlink():
+        raise DeployError(f"refused: {stage} holds no prepared program")
+    entries = sorted(stage.iterdir(), key=lambda item: item.name)
+    if not entries:
+        raise DeployError(f"refused: {stage} is empty")
+    held = [entry.name for entry in entries if entry.name in (*state_dirs, STAGE_DIR, ASIDE_DIR)]
+    if held:
+        raise DeployError(f"refused: a prepared program must not replace {', '.join(held)}")
+    shutil.rmtree(aside, ignore_errors=True)
+    aside.mkdir()
+    done: list[tuple[str, bool]] = []
+    try:
+        for entry in entries:
+            current = target / entry.name
+            existed = current.exists() or current.is_symlink()
+            if existed:
+                os.replace(current, aside / entry.name)
+            done.append((entry.name, existed))
+            os.replace(entry, current)
+    except OSError as error:
+        for name, existed in reversed(done):
+            if not (stage / name).exists() and not (stage / name).is_symlink():
+                os.replace(target / name, stage / name)
+            if existed:
+                os.replace(aside / name, target / name)
+        raise DeployError(f"the new program could not be put in place, the earlier one is as it was: {error}") from error
+    shutil.rmtree(aside, ignore_errors=True)
+    shutil.rmtree(stage, ignore_errors=True)
+    return [entry.name for entry in entries]
 
 
 def snapshot_units(unit_dir: Path, units: list[str], destination: Path) -> None:
@@ -285,7 +340,7 @@ def systemd_is_active(unit: str) -> bool:
 
 
 def http_ok(url: str, timeout: float = 5.0) -> bool:
-    """Whether the route answers with a 2xx within the time. Nothing else counts: a refused connection, a 5xx and a redirect to somewhere else are not healthy."""
+    """Whether the route answers as `answers_healthy` says within the time: a 2xx, or 401 / 403. A refused connection, a 404, a 5xx and a redirect to somewhere else are not healthy."""
     if not url.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]")):
         return False
     request = urllib.request.Request(url, method="GET")
@@ -296,10 +351,10 @@ def http_ok(url: str, timeout: float = 5.0) -> bool:
 
     try:
         with urllib.request.build_opener(NoRedirect).open(request, timeout=timeout) as answer:
-            return 200 <= answer.status < 300
+            return 200 <= answer.status < 300 or answer.status in (401, 403)
     except urllib.error.HTTPError as answer:
         answer.close()
-        return False
+        return answer.code in (401, 403)  # a route that asks who is calling is up (dr.answers_healthy); a redirect is still not
     except (urllib.error.URLError, OSError, ValueError):
         return False
 
@@ -417,7 +472,7 @@ def state_dirs_of(text: str | None) -> tuple[str, ...]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, required=True, help="where the releases are kept (/opt/hydra-umc/.releases on the device)")
+    parser.add_argument("--root", type=Path, default=Path("/opt/hydra-umc/.releases"), help="where the releases are kept (/opt/hydra-umc/.releases on the device)")
     commands = parser.add_subparsers(dest="command", required=True)
     for word in ("begin", "settle", "rollback"):
         sub = commands.add_parser(word)
@@ -432,10 +487,16 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument("--unit")
             sub.add_argument("--health-url")
     commands.add_parser("status").add_argument("component", nargs="?")
+    for word, text in (("stage", "make the empty folder in which a new program is prepared"), ("switch", "put the prepared program in place")):
+        commands.add_parser(word, help=text).add_argument("--target", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.command == "status":
-            result: dict[str, Any] = dr.status(args.root, args.component)
+        if args.command == "stage":
+            result: dict[str, Any] = {"stage": str(new_stage(args.target))}
+        elif args.command == "switch":
+            result = {"switched": switch(args.target)}
+        elif args.command == "status":
+            result = dr.status(args.root, args.component)
         else:
             dirs = state_dirs_of(args.state_dirs)
             if args.command == "begin":

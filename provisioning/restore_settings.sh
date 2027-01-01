@@ -67,14 +67,22 @@ if echo "$LISTING" | grep -qE '(^/|(^|/)\.\.(/|$))'; then echo "the archive hold
 PARENT="$(cd "$(dirname "$DATA_DIR")" && pwd)"
 BASE="$(basename "$DATA_DIR")"
 ARCHIVE_BASE="$(echo "$LISTING" | head -n1 | cut -d/ -f1)"
+# everything is taken out of the archive first: the directory in use is only moved once the new one is complete beside it
+TMP="$(mktemp -d "$PARENT/.hydra-restore.XXXXXX")"
+trap 'rm -rf -- "$TMP"' EXIT
+decrypt | tar -xzf - -C "$TMP" || { echo "the archive could not be taken out (no room?): nothing was changed" >&2; exit 1; }
+[[ -d "$TMP/$ARCHIVE_BASE" ]] || { echo "the archive holds no data directory: nothing was changed" >&2; exit 1; }
+MOVED=""
 if [[ -d "$DATA_DIR" && -n "$(ls -A "$DATA_DIR" 2>/dev/null)" ]]; then
   MOVED="$PARENT/$BASE.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
   mv -- "$DATA_DIR" "$MOVED"
   echo "the previous data directory was kept at $MOVED"
+elif [[ -d "$DATA_DIR" ]]; then
+  rmdir -- "$DATA_DIR"
 fi
-TMP="$(mktemp -d "$PARENT/.hydra-restore.XXXXXX")"
-trap 'rm -rf -- "$TMP"' EXIT
-decrypt | tar -xzf - -C "$TMP"
-mkdir -p "$DATA_DIR"
-cp -a "$TMP/$ARCHIVE_BASE/." "$DATA_DIR/"
+if ! mv -- "$TMP/$ARCHIVE_BASE" "$DATA_DIR"; then
+  [[ -z "$MOVED" ]] || mv -- "$MOVED" "$DATA_DIR"
+  echo "the restored directory could not be put in place: the previous one is back" >&2
+  exit 1
+fi
 echo "HYDRA_RESTORE=PASS data-dir=$DATA_DIR"

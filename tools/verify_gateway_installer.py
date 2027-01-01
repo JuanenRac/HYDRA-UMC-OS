@@ -156,6 +156,20 @@ class CertificateBlockTests(unittest.TestCase):
             result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, check=False)
             self.assertIn("RUN bash /here/hydra_mqtt_tls.sh init", result.stdout, result.stderr)
 
+    def test_a_setting_that_gave_the_broker_the_whole_folder_is_moved_to_its_own_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            block = INSTALLER.read_text(encoding="utf-8").split("# --- new install tls begin")[1].split("# --- new install tls end")[0]
+            (root / "tls").mkdir()
+            for name in ("server.pem", "server.key"):
+                (root / "tls" / name).write_text("x", encoding="utf-8")
+            (root / "gateway.env").write_text(f"A=1\nMQTT_TLS_DIR={posix(root / 'tls')}\n", encoding="utf-8")
+            script = (f'run() {{ echo "RUN $*"; }}\nHERE=/here\nNEW_INSTALL=false\nAPPLY=true\nGATEWAY_ENV="{posix(root / "gateway.env")}"\n'
+                      f'HYDRA_TLS_DIR="{posix(root / "tls")}"\n{block}\ntrue\n')
+            result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, check=False)
+            self.assertIn("RUN bash /here/hydra_mqtt_tls.sh publish", result.stdout, result.stderr)
+            self.assertEqual((root / "gateway.env").read_text(encoding="utf-8").splitlines(), ["A=1", f"MQTT_TLS_DIR={posix(root / 'tls')}/broker"])
+
     def test_an_installation_without_tls_settings_gets_no_certificates(self) -> None:
         self.assertNotIn("RUN", self.asked(False, "GATEWAY_JWT_SECRET=x\n"))
 

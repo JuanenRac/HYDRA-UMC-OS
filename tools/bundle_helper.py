@@ -250,11 +250,16 @@ def snapshot(helper: Any, manifest: dict[str, Any]) -> tuple[list[str], dict[str
     return units, routes
 
 
+def answers(code: int) -> bool:
+    """The rule of deploy_release.answers_healthy: a program that asks who you are (401, 403) is running."""
+    return 200 <= code < 400 or code in (401, 403)
+
+
 def unhealthy(device: Any, before: tuple[list[str], dict[str, str]]) -> list[str]:
     units, routes = before
     now = set(running_services(device))
     down = [u for u in units if u not in now]
-    return down + [name for name, url in routes.items() if not 200 <= device.health(url) < 400]
+    return down + [name for name, url in routes.items() if not answers(device.health(url))]
 
 
 def wait_healthy(helper: Any, before: tuple[list[str], dict[str, str]]) -> list[str]:
@@ -276,8 +281,17 @@ def wait_healthy(helper: Any, before: tuple[list[str], dict[str, str]]) -> list[
 # ---- install and go back ----------------------------------------------------------------------------------------------------------------------------------
 def write_journal(journal: Path, name: str, done: list[dict[str, Any]], pending: dict[str, Any] | None) -> None:
     temporary = journal.with_name(journal.name + ".new")
-    temporary.write_text(json.dumps({"bundle": name, "done": done, "pending": pending}), encoding="utf-8")
+    with temporary.open("w", encoding="utf-8") as out:
+        out.write(json.dumps({"bundle": name, "done": done, "pending": pending}))
+        out.flush()
+        os.fsync(out.fileno())
     os.replace(temporary, journal)
+    if hasattr(os, "O_DIRECTORY"):  # the rename itself is only on disk once its folder is
+        folder = os.open(journal.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
 
 
 def revert(helper: Any, rows: dict[str, dict[str, Any]], done: list[dict[str, Any]]) -> list[str]:
@@ -412,8 +426,13 @@ def recover(helper: Any) -> list[str]:
     try:
         kept = json.loads(journal.read_text(encoding="utf-8"))
         done, pending = list(kept["done"]), kept.get("pending")
+    except FileNotFoundError:
+        return []
     except (OSError, ValueError, KeyError, TypeError):
-        journal.unlink(missing_ok=True)
+        # empty or cut: nothing can be undone from it, but it is the only sign that a run did not end
+        aside = journal.with_name(journal.name + ".damaged")
+        os.replace(journal, aside)
+        print(f"HELPER=WARNING the note of a run that was cut cannot be read (kept as {aside}): check the versions of the programs", flush=True)
         return []
     # the program that was being installed is put back only when the new release is the one in use
     if pending and helper.installed(pending["name"]) == pending["version"]:

@@ -15,7 +15,9 @@
 #                                                                            --identity also makes the broker bind the certificate name (CN) to the client id
 #   hydra_mqtt_tls.sh export-ca [--out FILE]                                 the certificate of the authority (public) to copy to the machines that connect
 #   hydra_mqtt_tls.sh verify                                                 every certificate is signed by the authority, not expired and not near expiry
-#   hydra_mqtt_tls.sh renew                                                  a new certificate of the broker with the same authority (when the address changed or it expires)
+#   hydra_mqtt_tls.sh renew [--name HOST]... [--ip ADDRESS]...               a new certificate of the broker with the same authority, for the names the one in use has
+#                                                                            plus the ones given (when the address changed or it expires; init --force starts the list again)
+#   hydra_mqtt_tls.sh publish                                                fills the folder of the broker (broker/) from the certificates that exist
 #
 # The directory is $HYDRA_TLS_DIR (default /etc/hydra-umc/tls). The key of the authority is there, mode 0600 in a 0700 directory, and is never needed by the broker or a bridge:
 # copy ca.pem to them, and server.pem/server.key to the broker only, client-NAME.pem/.key to that bridge only. The certificate of the broker lasts two years, the one of a bridge
@@ -58,7 +60,7 @@ while [[ $# -gt 0 ]]; do
     --identity) IDENTITY=1; shift ;;
     --out) OUT="${2:-}"; [[ -n "$OUT" ]] || fail "--out wants a file name"; shift 2 ;;
     --client) valid_client "${2:-}" || fail "--client wants a client name"; CLIENT_FOR="$2"; shift 2 ;;
-    -h|--help) sed -n '5,26p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '5,29p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) fail "unknown option: $1" ;;
   esac
 done
@@ -91,8 +93,9 @@ make_ca() {
 issue() {
   local name="$1" days="$2" usage="$3" common="$4" san="${5:-}" extensions
   umask 077
-  openssl ecparam -name prime256v1 -genkey -noout -out "$name.key" 2>/dev/null
-  openssl req -new -key "$name.key" -subj "/O=HYDRA-UMC/CN=$common" -out "$name.csr" 2>/dev/null
+  # key and certificate are made beside the ones in use and take their place with a rename: a failure leaves the working pair
+  openssl ecparam -name prime256v1 -genkey -noout -out "$name.key.new" 2>/dev/null
+  openssl req -new -key "$name.key.new" -subj "/O=HYDRA-UMC/CN=$common" -out "$name.csr" 2>/dev/null
   extensions="$(mktemp "$PWD/.ext.XXXXXX")"
   {
     echo "basicConstraints=critical,CA:FALSE"
@@ -100,9 +103,27 @@ issue() {
     echo "extendedKeyUsage=$usage"
     [[ -z "$san" ]] || echo "subjectAltName=$san"
   } >"$extensions"
-  openssl x509 -req -in "$name.csr" -CA ca.pem -CAkey ca.key -CAcreateserial -sha256 -days "$days" -extfile "$(basename "$extensions")" -out "$name.pem" 2>/dev/null
+  openssl x509 -req -in "$name.csr" -CA ca.pem -CAkey ca.key -CAcreateserial -sha256 -days "$days" -extfile "$(basename "$extensions")" -out "$name.pem.new" 2>/dev/null
   rm -f "$name.csr" "$extensions"
-  chmod 0600 "$name.key"; chmod 0644 "$name.pem"
+  chmod 0600 "$name.key.new"; chmod 0644 "$name.pem.new"
+  mv -f "$name.key.new" "$name.key"; mv -f "$name.pem.new" "$name.pem"
+}
+
+# The broker is given a folder with what it needs and nothing else (never ca.key, never the keys of the bridges).
+publish_broker() {
+  mkdir -p broker; chmod 0700 broker
+  local file
+  for file in ca.pem server.pem server.key; do
+    cp -p "$file" "broker/$file.new"
+    mv -f "broker/$file.new" "broker/$file"
+  done
+}
+
+# The names and addresses the certificate in use vouches for, one DNS: or IP: per line, so that `renew` without options keeps them.
+names_in_use() {
+  [[ -f server.pem ]] || return 0
+  openssl x509 -in server.pem -noout -text | grep -A1 'Subject Alternative Name' | tail -n 1 | tr ',' '\n' \
+    | sed -e 's/^[[:space:]]*//' -e 's/^IP Address:/IP:/' | grep -E '^(DNS|IP):' || true
 }
 
 days_left() {
@@ -123,6 +144,12 @@ case "$COMMAND" in
     echo "certificate of a bridge:   client-NAME.pem / client-NAME.key ($CLIENT_DAYS days), made with: hydra_mqtt_tls.sh client NAME"
     echo "nothing was changed"
     ;;
+  publish)
+    enter_dir
+    [[ -f ca.pem && -f server.pem && -f server.key ]] || fail "there is no certificate of the broker in $DIR: run init first"
+    publish_broker
+    say "the folder of the broker is $DIR/broker"
+    ;;
   init)
     need_openssl
     mkdir -p "$DIR"; chmod 0700 "$DIR"
@@ -134,13 +161,16 @@ case "$COMMAND" in
       issue server "$SERVER_DAYS" serverAuth "HYDRA-UMC broker" "$(san_list)"
       say "the certificate of the broker was made for: $(san_list)"
     fi
+    publish_broker
     say "copy ca.pem to every machine that connects; server.pem and server.key go to the broker only"
     ;;
   renew)
     need_openssl; enter_dir
     [[ -f ca.key && -f ca.pem ]] || fail "there is no authority in $DIR: run init first"
-    issue server "$SERVER_DAYS" serverAuth "HYDRA-UMC broker" "$(san_list)"
-    say "a new certificate of the broker was made with the same authority, for: $(san_list)"
+    sans="$( { host_names; names_in_use; } | awk '!seen[$0]++' | paste -sd, -)"
+    issue server "$SERVER_DAYS" serverAuth "HYDRA-UMC broker" "$sans"
+    publish_broker
+    say "a new certificate of the broker was made with the same authority, for: $sans"
     ;;
   client)
     need_openssl; enter_dir
@@ -158,9 +188,9 @@ case "$COMMAND" in
     enter_dir
     [[ -f server.pem ]] || fail "there is no certificate of the broker in $DIR: run init first"
     echo "# the broker (HYDRA-UMC-MQTT-BROKER .env): TLS on 8883, a client certificate demanded"
-    echo "MQTT_TLS_CERT=$DIR/server.pem"
-    echo "MQTT_TLS_KEY=$DIR/server.key"
-    echo "MQTT_TLS_CA=$DIR/ca.pem"
+    echo "MQTT_TLS_CERT=$DIR/broker/server.pem"
+    echo "MQTT_TLS_KEY=$DIR/broker/server.key"
+    echo "MQTT_TLS_CA=$DIR/broker/ca.pem"
     echo "MQTT_TLS_REQUIRE_CLIENT_CERT=1"
     [[ $IDENTITY -eq 0 ]] || echo "MQTT_TLS_CERT_IDENTITY=1"
     if [[ -n "$CLIENT_FOR" ]]; then
@@ -193,5 +223,5 @@ case "$COMMAND" in
     done
     [[ $status -eq 0 ]] && echo "HYDRA_MQTT_TLS=PASS" || { echo "HYDRA_MQTT_TLS=FAIL" >&2; exit 1; }
     ;;
-  *) fail "unknown command '$COMMAND' (plan, init, client, env, export-ca, verify, renew)" ;;
+  *) fail "unknown command '$COMMAND' (plan, init, client, env, export-ca, verify, renew, publish)" ;;
 esac

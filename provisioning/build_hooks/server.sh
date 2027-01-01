@@ -6,7 +6,7 @@
 # =============================================================================
 # Checks the build and the Node.js version, creates the settings file with its secrets (never printed), installs the built dashboard with its production dependencies and the polkit rules.
 # Sourced by provisioning/install_server.sh as root, after the service user and $TARGET exist and before the shared copy step;
-# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $SVC_USER and $HERE of the installer. Safe to run again.
+# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $STAGE (where program files go, never $TARGET), $SVC_USER and $HERE of the installer. Safe to run again.
 
 [[ -d "$SOURCE/dist" && -d "$SOURCE/public" && -f "$SOURCE/package.json" && -f "$SOURCE/package-lock.json" ]] || { echo "HYDRA-UMC-SERVER build is incomplete: $SOURCE" >&2; exit 2; }
 [[ -n "$(find "$SOURCE/public/models" -iname '*.stl' -print -quit 2>/dev/null)" ]] || { echo "The frontend in $SOURCE/public has no 3D models. Run: node HYDRA-UMC-STUDIO/scripts/mesh_pack.mjs ensure --source auto (offline: copy the package to ~/.cache/hydra-umc/meshes or set HYDRA_UMC_MESH_PACKAGE), then HYDRA-UMC-SERVER/build-frontend.sh, then rerun this." >&2; exit 2; }
@@ -22,10 +22,10 @@ NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [[ "$NODE_MAJOR" =~ ^[0-9]+$ && "$NODE_MAJOR" -ge 20 ]] || { echo "HYDRA-UMC-SERVER requires Node.js 20 or later; found $(node --version)." >&2; exit 2; }
 chown root:"$SVC_USER" /etc/hydra-umc/server.env
 chmod 0640 /etc/hydra-umc/server.env
-rm -rf "$TARGET/dist" "$TARGET/public"
-cp -a "$SOURCE/dist" "$SOURCE/public" "$SOURCE/package.json" "$SOURCE/package-lock.json" "$TARGET/"
+# prepared apart: npm ci needs the network, and a failure or a cut here must leave the program in use as it is
+cp -a "$SOURCE/dist" "$SOURCE/public" "$SOURCE/package.json" "$SOURCE/package-lock.json" "$STAGE/"
 # shellcheck disable=SC2046
-( cd "$TARGET" && npm ci --omit=dev $(hydra_npm_install_flags) )
+( cd "$STAGE" && npm ci --omit=dev $(hydra_npm_install_flags) )
 install -d -m 0755 /etc/polkit-1/rules.d
 install -m 0644 "$OS_ROOT/provisioning/polkit/49-hydra-umc-server-power.rules" /etc/polkit-1/rules.d/49-hydra-umc-server-power.rules
 install -m 0644 "$OS_ROOT/provisioning/polkit/50-hydra-umc-server-service-control.rules" /etc/polkit-1/rules.d/50-hydra-umc-server-service-control.rules

@@ -146,11 +146,23 @@ def resolve_ap_credentials(state_dir: Path, explicit_password: str | None = None
         secret_output.write_private_atomic(path, json.dumps({"password": password, "code": code}), overwrite=True)
     return password, code, generated
 POLL_INTERVAL_S = 5.0
+HOTSPOT_CONNECTION = "Hotspot"  # the name nmcli gives the profile of `device wifi hotspot`
 NMCLI_TIMEOUT_S = 30
 
 
 class NmcliError(RuntimeError):
-    """A real `nmcli` invocation failed - message carries its own stderr."""
+    """A real `nmcli` invocation failed - message carries the command without its secrets and what nmcli said."""
+
+
+def _described(args: tuple[str, ...]) -> tuple[str, tuple[str, ...]]:
+    """The command as it may be shown (the value after `password` hidden) and the secrets to hide in what nmcli answers."""
+    shown, secrets_found = list(args), []
+    for index in range(1, len(args)):
+        if args[index - 1] == "password":
+            shown[index] = "***"
+            if args[index]:
+                secrets_found.append(args[index])
+    return " ".join(shown), tuple(secrets_found)
 
 
 class NetworkManagerRunner(Protocol):
@@ -170,14 +182,22 @@ class RealNetworkManager:
     `FileNotFoundError` (nmcli not installed) itself."""
 
     def _run(self, *args: str) -> str:
+        # the reason of a failure reaches the setup page and last_join.json, and neither asks for the code: no password may be in it
+        command, hidden = _described(args)
         try:
             result = subprocess.run(
-                ["nmcli", *args], capture_output=True, text=True, timeout=NMCLI_TIMEOUT_S, check=False
+                ["nmcli", *args], capture_output=True, text=True, timeout=NMCLI_TIMEOUT_S, check=False,
+                env={**os.environ, "LC_ALL": "C"},  # the words nmcli prints ("connected") are translated with the language of the system
             )
-        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-            raise NmcliError(f"nmcli {' '.join(args)}: {exc}") from exc
+        except subprocess.TimeoutExpired:
+            raise NmcliError(f"nmcli {command}: no answer in {NMCLI_TIMEOUT_S} s") from None  # its own message holds every argument
+        except FileNotFoundError as exc:
+            raise NmcliError(f"nmcli {command}: {exc}") from exc
         if result.returncode != 0:
-            raise NmcliError(f"nmcli {' '.join(args)}: {result.stderr.strip() or result.stdout.strip()}")
+            said = result.stderr.strip() or result.stdout.strip()
+            for secret in hidden:
+                said = said.replace(secret, "***")
+            raise NmcliError(f"nmcli {command}: {said}")
         return result.stdout
 
     def active_wifi_connection(self, ifname: str) -> str | None:
@@ -189,7 +209,8 @@ class RealNetworkManager:
             if len(fields) < 4:
                 continue
             device, dtype, state, connection = fields[0], fields[1], fields[2], fields[3]
-            if device == ifname and dtype == "wifi" and state == "connected":
+            # "connected (externally)" is a connection too; "connecting" is not. Our own setup network is not one either.
+            if device == ifname and dtype == "wifi" and state.startswith("connected") and connection != HOTSPOT_CONNECTION:
                 return connection or None
         return None
 
@@ -251,6 +272,14 @@ def wait_for_association(runner: NetworkManagerRunner, ifname: str, wait_s: floa
         sleep(poll_s)
 
 
+def remove_leftover_hotspot(runner: NetworkManagerRunner, ifname: str) -> None:
+    """A setup network left open by a run that died is not a network: it is taken down and its profile removed. Nothing to remove is not an error."""
+    try:
+        runner.stop_hotspot(ifname)
+    except NmcliError:
+        pass
+
+
 def ensure_hotspot_if_disconnected(
     runner: NetworkManagerRunner, ifname: str, ap_ssid: str, ap_password: str
 ) -> bool:
@@ -260,6 +289,7 @@ def ensure_hotspot_if_disconnected(
     submit real target-network credentials through the config server."""
     if runner.active_wifi_connection(ifname) is not None:
         return False
+    remove_leftover_hotspot(runner, ifname)
     runner.start_hotspot(ifname, ap_ssid, ap_password)
     return True
 
@@ -623,6 +653,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"WIFI_PROVISION=CREDENTIALS ssid={args.ap_ssid} (password and code are in {credentials_file}; read them with: sudo cat {credentials_file})")
     wait_s = _associate_wait_from_environment()
+    try:
+        connected = runner.active_wifi_connection(args.ifname) is not None
+    except NmcliError:
+        connected = False
+    if not connected:
+        remove_leftover_hotspot(runner, args.ifname)  # it would keep the radio busy during the whole wait below
     if wait_s and wait_for_association(runner, args.ifname, wait_s):
         print(f"WIFI_PROVISION=CONNECTED {args.ifname} joined a known network: no setup network is offered")
         return 0

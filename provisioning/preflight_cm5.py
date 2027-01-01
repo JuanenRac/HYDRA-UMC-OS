@@ -65,8 +65,10 @@ def import_agent() -> Any:
     # AGENT_SOURCE on sys.path and importing hydra_umc_os.agent normally,
     # the same real package-relative way agent/tests/test_agent.py already
     # does, instead of a standalone file load with no package identity.
-    if str(AGENT_SOURCE) not in sys.path:
-        sys.path.insert(0, str(AGENT_SOURCE))
+    # First in the path, also when PYTHONPATH already names it: this folder holds hydra_umc_os.py, which would be taken for the package.
+    if str(AGENT_SOURCE) in sys.path:
+        sys.path.remove(str(AGENT_SOURCE))
+    sys.path.insert(0, str(AGENT_SOURCE))
     try:
         module = importlib.import_module("hydra_umc_os.agent")
     except ImportError as exc:

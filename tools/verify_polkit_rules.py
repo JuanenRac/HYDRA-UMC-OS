@@ -63,6 +63,11 @@ def cases() -> list[Case]:
         ("hydra-umc-firewall.service", "stop"),
         ("hydra-umc-firewall-rollback.service", "start"),
         ("hydra-umc-fleet.service", "restart"),
+        ("hydra-umc-helper.service", "start"),
+        ("hydra-umc-safety-zones.service", "stop"),
+        ("hydra-umc-safety-observer.service", "stop"),
+        ("hydra-umc-spi-bridge.service", "stop"),
+        ("hydra-umc-ab-health.service", "stop"),
         ("ssh.service", "restart"),
         ("networking.service", "stop"),
         ("hydra-umc-datalake.service", "reload"),
@@ -72,6 +77,8 @@ def cases() -> list[Case]:
         ("hydra-umc-datalake.service.evil", "start"),
     ):
         table.append(_manage(unit, verb))
+    for verb in ("start", "restart"):
+        table.append(Case(f"server account {verb} hydra-umc-safety-zones.service", ACCOUNT, "org.freedesktop.systemd1.manage-units", (("unit", "hydra-umc-safety-zones.service"), ("verb", verb)), True))
     table.append(_manage("hydra-umc-datalake.service", "restart", OTHER))
     table.append(Case("server account manage-units without a unit", ACCOUNT, "org.freedesktop.systemd1.manage-units", (("verb", "start"),), False))
     return table

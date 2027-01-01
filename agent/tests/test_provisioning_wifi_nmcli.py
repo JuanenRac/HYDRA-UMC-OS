@@ -71,6 +71,46 @@ class RealNetworkManagerTests(unittest.TestCase):
             self.assertEqual(self.manager.scan("wlan0"), ["HomeNet", "Guest", "Office"])
 
 
+class UnitOrderTests(unittest.TestCase):
+    def test_the_wifi_set_up_does_not_hold_back_the_network_target(self) -> None:
+        unit = (Path(__file__).resolve().parents[2] / "systemd" / "hydra-umc-wifi-provision.service").read_text(encoding="utf-8")
+        ordered = [line.split("=", 1)[1].split() for line in unit.splitlines() if line.startswith("Before=")]
+        self.assertNotIn("network-online.target", [target for targets in ordered for target in targets])
+
+
+class SecretAndLanguageTests(unittest.TestCase):
+    PASSWORD = "Sw0rdfish-home-key"
+
+    def setUp(self) -> None:
+        self.manager = wifi.RealNetworkManager()
+
+    def test_no_failure_text_holds_the_password(self) -> None:
+        answers = (completed(stderr=f"Error: 802-11-wireless-security.psk: '{self.PASSWORD}' is not valid\n", code=1),
+                   subprocess.TimeoutExpired(["nmcli", "password", self.PASSWORD], 30), FileNotFoundError("nmcli"))
+        for answer in answers:
+            kwargs = {"side_effect": answer} if isinstance(answer, BaseException) else {"return_value": answer}
+            with mock.patch.object(wifi.subprocess, "run", **kwargs):
+                result = wifi.attempt_join(self.manager, "wlan0", "HomeNet", self.PASSWORD, "SETUP", "setup-password-1")
+                with self.assertRaises(wifi.NmcliError) as raised:
+                    self.manager.start_hotspot("wlan0", "SETUP", self.PASSWORD)
+            self.assertFalse(result.ok)
+            self.assertNotIn(self.PASSWORD, result.reason)
+            self.assertNotIn(self.PASSWORD, str(raised.exception))
+
+    def test_nmcli_is_asked_in_english_whatever_the_language_of_the_system(self) -> None:
+        with mock.patch.object(wifi.subprocess, "run", return_value=completed(stdout="wlan0:wifi:connected (externally):Home\n")) as run:
+            self.assertEqual(self.manager.active_wifi_connection("wlan0"), "Home")
+        self.assertEqual(run.call_args.kwargs["env"]["LC_ALL"], "C")
+
+    def test_a_setup_network_left_open_is_not_a_connection_and_is_removed(self) -> None:
+        with mock.patch.object(wifi.subprocess, "run", return_value=completed(stdout="wlan0:wifi:connected:Hotspot\n")) as run:
+            self.assertIsNone(self.manager.active_wifi_connection("wlan0"))
+            self.assertTrue(wifi.ensure_hotspot_if_disconnected(self.manager, "wlan0", "SETUP", "setup-password-1"))
+        commands = [call.args[0][1:3] for call in run.call_args_list]
+        self.assertIn(["connection", "delete"], commands)
+        self.assertLess(commands.index(["connection", "delete"]), commands.index(["device", "wifi"]) if ["device", "wifi"] in commands else len(commands))
+
+
 class WaitTests(unittest.TestCase):
     class Runner:
         def __init__(self, answers) -> None:

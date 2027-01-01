@@ -11,6 +11,7 @@ provisioning/rollback.py's `backup`/`restore` CLI runs for real."""
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -171,7 +172,37 @@ def main() -> int:
                 fail("a file behind a link was written")
             print("ROLLBACK_VERIFY=PASS nothing-written-through-a-link")
 
-    print("ROLLBACK_VERIFY=PASS checks=8")
+    with tempfile.TemporaryDirectory(prefix="hydra-umc-rollback-") as temporary:
+        root = Path(temporary)
+        manifest, backups, target = root / "manifest.json", root / "backups", root / "unit.service"
+        options = ("--backup-dir", str(backups), "--manifest", str(manifest))
+
+        # Case 8: after two installations a restore goes back to what was there before the LAST one, and one entry per file is kept.
+        target.write_text("before the first install\n", encoding="utf-8")
+        run("backup", str(target), *options)
+        target.write_text("first install\n", encoding="utf-8")
+        run("backup", str(target), *options)
+        target.write_text("second install\n", encoding="utf-8")
+        recorded = json.loads(manifest.read_text(encoding="utf-8"))
+        entries = recorded["entries"] if isinstance(recorded, dict) else recorded
+        if len(entries) != 1 or len(list(backups.iterdir())) != 1:
+            fail("a second installation of the same file must replace its entry and its copy")
+        expect_pass("restore-after-two-installs", run("restore", "--manifest", str(manifest)))
+        if target.read_text(encoding="utf-8") != "first install\n":
+            fail("the restore did not go back to the state before the last installation")
+        print("ROLLBACK_VERIFY=PASS restore-goes-back-one-installation")
+
+        # Case 9: a manifest cut in the middle is kept aside and does not stop the next installation; restoring from it says so.
+        manifest.write_text('{"entries": [', encoding="utf-8")
+        result = run("restore", "--manifest", str(manifest))
+        if result.returncode == 0 or "Traceback" in result.stderr:
+            fail(f"restoring from a damaged manifest must fail with a message: {result.stderr!r}")
+        expect_pass("backup-over-a-damaged-manifest", run("backup", str(target), *options))
+        if not manifest.with_name("manifest.json.damaged").is_file():
+            fail("the damaged manifest was not kept")
+        print("ROLLBACK_VERIFY=PASS damaged-manifest-kept-aside")
+
+    print("ROLLBACK_VERIFY=PASS checks=10")
     return 0
 
 

@@ -49,7 +49,7 @@ EXEMPT = {
     "install_local_agent.sh": "the agent of the node comes from this repository and is not restarted by an installer (it reports the state of the node)",
     "install_wifi_provision.sh": "the Wi-Fi setup service comes from this repository and a restart in the middle of a setup would cut the way in",
 }
-MANIFEST_INSTALLED = re.compile(r'hydra-umc\.project\.json"\s+"\$TARGET/hydra-umc\.project\.json"')
+MANIFEST_INSTALLED = re.compile(r'hydra-umc\.project\.json"\s+"\$(?:TARGET|STAGE)/hydra-umc\.project\.json"')
 
 
 def registry(ports_file: Path = PORTS_FILE) -> dict[str, dict[str, str]]:

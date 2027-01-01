@@ -15,6 +15,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -210,6 +211,78 @@ class LinkTests(unittest.TestCase):
         finally:
             cl.shutil.copytree = original
         self.check_untouched()
+
+    def cut_and_repeat(self, point: str) -> None:
+        """A migration whose process dies at `point` (no handler runs), then the same call again."""
+        code = f"""
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("component_links", {str(HERE / "component_links.py")!r})
+cl = importlib.util.module_from_spec(spec); sys.modules[spec.name] = cl; spec.loader.exec_module(cl)
+from pathlib import Path
+root, point = Path({str(self.root)!r}), {point!r}
+die = lambda *a, **k: os._exit(9)
+real_move, real_symlink = cl.shutil.move, cl.os.symlink
+if point == "copy":
+    cl.shutil.copytree = die
+if point == "move":
+    def move(a, b):
+        real_move(a, b); die()
+    cl.shutil.move = move
+if point == "link":
+    def symlink(target, link, **kwargs):
+        if Path(link) == root / "server":
+            die()
+        real_symlink(target, link, **kwargs)
+    cl.os.symlink = symlink
+def run(command, values):
+    if point == "start" and command == "start":
+        die()
+    return True
+cl.migrate(root, root / ".components", "server", apply=True, settings={self.settings!r}, run=run, say=lambda _m: None)
+"""
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 9, result.stderr)
+        self.migrate()
+        self.assertTrue(cl.wired(self.root, self.components, "server"), point)
+        self.assertEqual((self.program / "dist" / "server.cjs").read_text(encoding="utf-8"), "old code")
+        self.assertEqual((self.program / "data" / "store.db").read_text(encoding="utf-8"), "records")
+        self.assertEqual((self.program / "workspace" / "job.txt").read_text(encoding="utf-8"), "job")
+        self.assertFalse((self.components / "server" / cl.MARKER).exists())
+
+    def test_a_cut_while_copying_can_be_repeated(self) -> None:
+        self.cut_and_repeat("copy")
+
+    def test_a_cut_while_the_data_moves_can_be_repeated(self) -> None:
+        self.cut_and_repeat("move")
+
+    def test_a_cut_between_the_folder_and_the_link_can_be_repeated(self) -> None:
+        self.cut_and_repeat("link")
+
+    def test_a_cut_while_starting_can_be_repeated(self) -> None:
+        self.cut_and_repeat("start")
+
+    def test_data_that_cannot_be_moved_back_is_never_deleted(self) -> None:
+        self.failing.add("start")
+        real = cl.shutil.move
+        state = self.components / "server" / "state"
+
+        def move(source, target):
+            if Path(source).parent == state:
+                raise OSError("read-only file system")
+            return real(source, target)
+
+        cl.shutil.move = move
+        try:
+            with self.assertRaises(cl.LinkError) as caught:
+                self.migrate()
+        finally:
+            cl.shutil.move = real
+        self.assertIn("NOT everything was put back", str(caught.exception))
+        self.assertEqual((state / "data" / "store.db").read_text(encoding="utf-8"), "records")
+        self.assertEqual((state / "workspace" / "job.txt").read_text(encoding="utf-8"), "job")
+        self.failing.clear()
+        self.migrate()      # once the cause is gone, the same command finishes the work
+        self.assertEqual((self.program / "data" / "store.db").read_text(encoding="utf-8"), "records")
 
     # ---- the way back by hand ---------------------------------------------------------------------------------------------------------------------
     def test_going_back_by_hand_carries_the_data_written_since_and_keeps_the_releases(self) -> None:

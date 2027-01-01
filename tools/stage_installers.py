@@ -95,6 +95,12 @@ def extract(data: bytes, target: Path) -> None:
             destination.chmod(0o755 if member.mode & 0o100 else 0o644)
 
 
+def tag_names_itself(run: Run, mirror: Path, tag: str) -> bool:
+    """`git verify-tag` checks the signature of the object, not the name it is published under: the `tag` line inside must be that name."""
+    head = git(run, mirror, "cat-file", "tag", f"refs/tags/{tag}").decode("utf-8", "replace").split("\n\n", 1)[0]
+    return f"tag {tag}" in head.splitlines()
+
+
 def stage(installers: Path, url: str, signers: Path, workspace: Path | None, run: Run = default_run) -> str:
     if not signers.is_file():
         raise StageError(f"the signers file {signers} is missing: nothing can be verified")
@@ -108,8 +114,15 @@ def stage(installers: Path, url: str, signers: Path, workspace: Path | None, run
     tags = [t for t in git(run, mirror, "tag", "--list").decode("utf-8", "replace").split() if RELEASE_TAG.fullmatch(t)]
     if not tags:
         raise StageError("the repository has no release tag")
-    tag = max(tags, key=version_key)
     held = current_tag(installers)
+    # the newest one that is published under the name it was signed with: an old signed object under a higher name is left out
+    for tag in sorted(tags, key=version_key, reverse=True):
+        code, out = run(["git", "-C", str(mirror), "cat-file", "-t", f"refs/tags/{tag}"])
+        if code != 0 or out.strip() != b"tag" or tag_names_itself(run, mirror, tag):
+            break  # a lightweight or unsigned one is refused by verify-tag below, as before
+        print(f"STAGE=WARNING the tag {tag} was signed with another name: it is left out", file=sys.stderr)
+    else:
+        raise StageError("no release tag is published under the name it was signed with")
     if held is not None and version_key(held) > version_key(tag):
         return held  # never back to an older release
     git(run, mirror, "-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={signers}", "verify-tag", tag)

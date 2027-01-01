@@ -112,6 +112,36 @@ class StaticTests(unittest.TestCase):
 
 
 @unittest.skipUnless(BASH, "bash is needed")
+class BootWriteTests(unittest.TestCase):
+    """The block that writes the boot command line, run in a temporary folder."""
+
+    def write(self, new_text: str, prelude: str = "") -> tuple[int, str, str, bool]:
+        block = INSTALLER.read_text(encoding="utf-8").split("# --- boot write begin")[1].split("# --- boot write end")[0]
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "cmdline.txt"
+            file.write_text("console=tty1 root=PARTUUID=1 rootwait", encoding="utf-8")
+            script = f'set -u\n{block}\n{prelude}\nwrite_boot_file "{file.as_posix()}" "{new_text}"\n'
+            result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, check=False)
+            backup = file.with_name("cmdline.txt.bak")
+            return (result.returncode, file.read_text(encoding="utf-8"), backup.read_text(encoding="utf-8") if backup.is_file() else "",
+                    file.with_name("cmdline.txt.new").exists())
+
+    @unittest.skipUnless(BASH, "bash is needed")
+    def test_the_file_is_replaced_and_a_copy_is_kept(self) -> None:
+        code, now, backup, left = self.write("console=tty1 root=PARTUUID=1 rootwait quiet splash")
+        self.assertEqual((code, now, backup, left), (0, "console=tty1 root=PARTUUID=1 rootwait quiet splash", "console=tty1 root=PARTUUID=1 rootwait", False))
+
+    @unittest.skipUnless(BASH, "bash is needed")
+    def test_a_write_that_ends_short_leaves_the_boot_file_alone(self) -> None:
+        code, now, _, left = self.write("console=tty1 root=PARTUUID=1 rootwait quiet", prelude="printf() { builtin printf '%s' cons; }")
+        self.assertEqual((code, now, left), (1, "console=tty1 root=PARTUUID=1 rootwait", False))
+
+    @unittest.skipUnless(BASH, "bash is needed")
+    def test_a_text_that_lost_the_root_is_refused(self) -> None:
+        code, now, _, _ = self.write("quiet splash")
+        self.assertEqual((code, now), (1, "console=tty1 root=PARTUUID=1 rootwait"))
+
+
 class AccountBlockTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

@@ -119,7 +119,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_the_folder_of_configuration_the_unit_names_is_copied_and_its_file_is_checked_before_anything_is_installed(self) -> None:
         text = (ROOT / "provisioning" / "install_semantic_planner.sh").read_text(encoding="utf-8")
-        self.assertIn('cp -a "$SOURCE/configs" "$TARGET/"', text)
+        self.assertIn('cp -a "$SOURCE/configs" "$STAGE/"', text)
         for required in self.config["required_files"]["semantic-planner"]:
             check = text.index(f'[[ -f "$SOURCE/{required}" ]]')
             self.assertLess(check, text.index("provide_sdk_python"))

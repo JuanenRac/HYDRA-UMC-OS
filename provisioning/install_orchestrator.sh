@@ -25,11 +25,13 @@ if ! id -u "$SVC_USER" >/dev/null 2>&1; then
   useradd --system --home "$TARGET" --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
 fi
 install -d -o root -g root -m 0755 "$TARGET"
+hydra_stage_new "$TARGET"   # the new program is prepared in $STAGE; the one in use is not touched until the switch below
 HOOK="$HERE/build_hooks/orchestrator.sh"
 [[ -f "$HOOK" ]] || { echo "HYDRA-UMC-ORCHESTRATOR needs its build hook build_hooks/orchestrator.sh: $HOOK" >&2; exit 2; }
 source "$HOOK"
+install -m 0644 "$SOURCE/hydra-umc.project.json" "$STAGE/hydra-umc.project.json"
+hydra_stage_switch "$TARGET"
 install -m 0644 "$SOURCE/systemd/hydra-umc-orchestrator.service" /etc/systemd/system/hydra-umc-orchestrator.service
-install -m 0644 "$SOURCE/hydra-umc.project.json" "$TARGET/hydra-umc.project.json"
 systemctl daemon-reload
 deploy_finish HYDRA-UMC-ORCHESTRATOR "$TARGET"
 echo "orchestrator installed. Enable manually after review: systemctl enable --now hydra-umc-orchestrator"

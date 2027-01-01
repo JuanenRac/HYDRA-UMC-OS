@@ -14,10 +14,15 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import pwd
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+try:
+    import pwd
+except ImportError:  # not a Unix: only the tests, which replace it, go on from here
+    pwd = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("make_updater_sudoers", ROOT / "tools" / "make_updater_sudoers.py")
@@ -35,11 +40,12 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
 
 
-def _account(name: str) -> None:
+def _account(name: str, made: list[str]) -> None:
     try:
         pwd.getpwnam(name)
     except KeyError:
         _run(["useradd", "--system", "--no-create-home", "--shell", "/bin/bash", name])
+        made.append(name)
 
 
 def table(project: str) -> list[tuple[str, str, list[str], bool]]:
@@ -63,21 +69,41 @@ def main() -> int:
     if os.geteuid() != 0:
         print("SUDOERS_RULE=FAIL needs root")
         return 1
+    # never over an installation: the stand-in would replace the real command, and the rule the real one
+    for existing in (STAND_IN, RULE_FILE):
+        if existing.exists() or existing.is_symlink():
+            print(f"SUDOERS_RULE=FAIL {existing} exists: this check only runs on a machine without HYDRA-UMC (nothing was changed)")
+            return 1
     plan = json.loads((ROOT / "provisioning" / "install_plan.json").read_text(encoding="utf-8"))
     projects = maker.deployable_projects(plan)
     if not projects:
         print("SUDOERS_RULE=FAIL the plan lists no deployable project")
         return 1
-    _account(maker.ACCOUNT)
-    _account(STRANGER)
     text = (ROOT / "provisioning" / "sudoers.d" / "hydra-umc-updater").read_bytes().decode("utf-8").replace("\r\n", "\n")
-    RULE_FILE.write_bytes(text.encode("utf-8"))
-    RULE_FILE.chmod(0o440)
-    checked = _run(["visudo", "-cf", str(RULE_FILE)])
+    with tempfile.TemporaryDirectory() as folder:      # checked away from /etc/sudoers.d: a bad file there can lock sudo out
+        candidate = Path(folder) / "rule"
+        candidate.write_bytes(text.encode("utf-8"))
+        candidate.chmod(0o440)
+        checked = _run(["visudo", "-cf", str(candidate)])
     print(f"visudo -cf: exit {checked.returncode} {(checked.stdout + checked.stderr).strip()[:200]}")
     if checked.returncode != 0:
         print("SUDOERS_RULE=FAIL the rule is not valid sudoers")
         return 1
+    made: list[str] = []
+    try:
+        _account(maker.ACCOUNT, made)
+        _account(STRANGER, made)
+        RULE_FILE.write_bytes(text.encode("utf-8"))
+        RULE_FILE.chmod(0o440)
+        return run_cases(projects)
+    finally:
+        STAND_IN.unlink(missing_ok=True)
+        RULE_FILE.unlink(missing_ok=True)
+        for name in made:
+            _run(["userdel", name])
+
+
+def run_cases(projects: list[str]) -> int:
     STAND_IN.write_text('#!/bin/sh\necho "ran as $(id -un): $*"\n', encoding="utf-8")
     STAND_IN.chmod(0o755)
     failures = 0

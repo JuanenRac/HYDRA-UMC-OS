@@ -6,14 +6,14 @@
 # =============================================================================
 # Fetches the pinned Go toolchain when it is missing, builds the program and sets up its optional journal.
 # Sourced by provisioning/install_node_healing.sh as root, after the service user and $TARGET exist and before the shared copy step;
-# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $SVC_USER and $HERE of the installer. Safe to run again.
+# never run on its own. Uses $ROOT, $SOURCE, $TARGET, $STAGE (where program files go, never $TARGET), $SVC_USER and $HERE of the installer. Safe to run again.
 
 [[ -f "$SOURCE/go.mod" ]] || { echo "HYDRA-UMC-NODE-HEALING source is incomplete: $SOURCE" >&2; exit 2; }
 source "$HERE/go_toolchain.sh"
 ensure_go
-( cd "$SOURCE" && "$GO_BIN" build -o "$TARGET/hydra-umc-node-healing" . )
-chown root:root "$TARGET/hydra-umc-node-healing"
-chmod 0755 "$TARGET/hydra-umc-node-healing"
+( cd "$SOURCE" && "$GO_BIN" build -o "$STAGE/hydra-umc-node-healing" . )
+chown root:root "$STAGE/hydra-umc-node-healing"
+chmod 0755 "$STAGE/hydra-umc-node-healing"
 install -d -o root -g root -m 0755 /etc/hydra-umc-node-healing
 JOURNAL_ENV=/etc/hydra-umc-node-healing/journal.env
 JOURNAL_LINE="HYDRA_UMC_NODE_HEALING_JOURNAL_ARGS=--journal /var/lib/hydra-umc-node-healing/journal.jsonl"
