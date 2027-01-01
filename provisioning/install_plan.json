@@ -190,7 +190,10 @@
       "script": "install_industrial_gateway.sh",
       "source": null,
       "target": null,
-      "units": [],
+      "units": [
+        "hydra-umc-tls-check.service",
+        "hydra-umc-tls-check.timer"
+      ],
       "user": null,
       "user_dirs": []
     },

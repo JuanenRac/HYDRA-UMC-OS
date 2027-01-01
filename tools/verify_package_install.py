@@ -297,6 +297,24 @@ class HelperTests(Base):
     def code(self) -> str:
         return rh.totp_code(self.secret, int(self.clock[0] // 30))
 
+    def test_a_power_cut_while_installing_from_github_is_undone_by_recover(self) -> None:
+        pi.install(self.package("datalake", "0.2.6"), self.device, allow_first_install=True)
+        package = self.package("datalake", "0.2.7")
+
+        def cut(*args, **kwargs):
+            real(*args, **kwargs)
+            raise KeyboardInterrupt  # the power goes: nothing after this line of the helper runs
+
+        real, rh.pi.install = rh.pi.install, cut
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                self.helper.install_noted("datalake", "0.2.7", package)
+        finally:
+            rh.pi.install = real
+        self.assertEqual(self.version("datalake"), "0.2.7")
+        self.assertEqual(rh._beside("bundle_helper").recover(self.helper), ["datalake"])
+        self.assertEqual(self.version("datalake"), "0.2.6")
+
     def request(self, command: str, **fields) -> int:
         self.state.parent.mkdir(parents=True, exist_ok=True)
         (self.state.parent / "request.json").write_text(json.dumps({"v": 1, "id": "abc1", "command": command, "names": [], **fields}), encoding="utf-8")

@@ -101,6 +101,17 @@ if { $NEW_INSTALL || grep -qxF -e "MQTT_TLS_DIR=$TLS_DIR" -e "MQTT_TLS_DIR=$TLS_
 fi
 # --- new install tls end
 
+# --- certificate watch begin
+# Once a day: the unit fails, and its journal names the certificate, from 30 days before one of them expires (`systemctl --failed` shows it).
+if [[ -f "$TLS_DIR/server.pem" ]] || ! $APPLY; then
+  run install -D -m 0755 "$HERE/hydra_mqtt_tls.sh" /usr/local/lib/hydra-umc/hydra_mqtt_tls.sh
+  run install -m 0644 "$HERE/../systemd/hydra-umc-tls-check.service" /etc/systemd/system/hydra-umc-tls-check.service
+  run install -m 0644 "$HERE/../systemd/hydra-umc-tls-check.timer" /etc/systemd/system/hydra-umc-tls-check.timer
+  run systemctl daemon-reload
+  run systemctl enable --now hydra-umc-tls-check.timer
+fi
+# --- certificate watch end
+
 # every compose command takes the same --env-file: compose resolves ${GATEWAY_JWT_SECRET:?...} when it reads the file, even for `ps` or `logs`
 COMPOSE="docker compose --env-file $GATEWAY_ENV"
 if $APPLY; then

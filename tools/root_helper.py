@@ -8,6 +8,7 @@
 
     root_helper.py request --request R --state S      what the path unit runs
     root_helper.py plan --state S                     look only
+    root_helper.py recover --state S                  what runs at boot: undoes an installation that was cut
     root_helper.py totp-enroll                        makes the one-time code secret (printed once)
 
 OFF BY DEFAULT: nothing happens, not even a look, unless `/etc/hydra-umc/helper.json` (owned by root) says `"enabled": true`. The server cannot change that file.
@@ -45,6 +46,7 @@ import shutil
 import stat
 import struct
 import sys
+import tarfile
 import threading
 import time
 import urllib.error
@@ -470,7 +472,7 @@ class Helper:
                 self.say(row, f"{name}: downloading {row['latest']}", "fetching")
                 package = self.get(name, row["latest"].lstrip("v"))
                 self.say(row, f"{name}: installing {row['latest']}", "installing")
-                done = pi.install(package, self.device, allow_first_install=self.settings["allowFirstInstall"])
+                done = self.install_noted(name, row["latest"].lstrip("v"), package)
                 row["installed"], row["previous"], row["state"] = done["version"], done["previous"], "done"
                 self.say(row, f"{name}: {done['version']} is in place", "verifying")
         except pi.InstallError as failure:
@@ -484,6 +486,26 @@ class Helper:
             return False
         self.save()
         return True
+
+    def install_noted(self, name: str, version: str, package: Path) -> dict[str, Any]:
+        """The installation with a note on disk while it runs: a power cut leaves the note, and `recover` takes the program back to what was there."""
+        bundle = _beside("bundle_helper")
+        journal = bundle.paths(self)[3]
+        first = not (self.device.root / name).exists() and not (self.device.root / name).is_symlink()
+        try:
+            spec = pi.read_spec(package.read_bytes(), name, version) or {}
+        except (OSError, tarfile.TarError, pi.InstallError):
+            spec = {}  # a package that cannot be read is refused by the installation itself, with its reason
+        running = [u for u in pi.active_units(self.device, list(spec.get("units", []))) if u not in spec.get("noRestart", [])]
+        journal.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        bundle.write_journal(journal, "github", [], {"name": name, "version": version, "restarted": running, "first": first})
+        try:
+            done = pi.install(package, self.device, allow_first_install=self.settings["allowFirstInstall"])
+        except (pi.InstallError, OSError):
+            journal.unlink(missing_ok=True)  # the installation already went back by itself, and said how it ended
+            raise
+        journal.unlink(missing_ok=True)
+        return done
 
     def get(self, component: str, version: str) -> Path:
         """The three files of the package, in a new folder only root can write."""
@@ -528,7 +550,7 @@ class Helper:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", choices=["request", "plan", "totp-enroll"])
+    parser.add_argument("command", choices=["request", "plan", "recover", "totp-enroll"])
     parser.add_argument("--state", type=Path)
     parser.add_argument("--request", type=Path)
     parser.add_argument("--config", type=Path, default=Path("/etc/hydra-umc/helper.json"))
@@ -547,7 +569,7 @@ def main(argv: list[str] | None = None) -> int:
         print("HELPER=FAIL --state (and --request for a request) are needed", file=sys.stderr)
         return 64
     settings = load_settings(arguments.config)
-    if not settings["enabled"]:
+    if arguments.command != "recover" and not settings["enabled"]:
         print(f"HELPER=OFF {arguments.config} does not say enabled: nothing was looked at or changed", file=sys.stderr)
         if arguments.command == "request" and arguments.request is not None and arguments.request.exists():
             # the request is taken away (or the path unit would start this again and again) and the server is told
@@ -563,6 +585,10 @@ def main(argv: list[str] | None = None) -> int:
     helper = Helper(arguments.state, device, settings, Door(arguments.private, arguments.seed_file), arguments.private / "downloads")
     if arguments.command == "plan":
         return helper.plan()
+    if arguments.command == "recover":
+        # it only takes back what an installation of this helper left half done, so it runs even with the helper switched off since
+        _beside("bundle_helper").recover(helper)
+        return 0
     return helper.handle(arguments.request.name)
 
 

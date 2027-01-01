@@ -30,7 +30,7 @@ from typing import Any
 
 UPLOAD_NAME = "upload.hydrabundle"
 # services that run once and end, and the helper itself: being inactive afterwards says nothing
-NOT_WATCHED = {"hydra-umc-helper.service"}
+NOT_WATCHED = {"hydra-umc-helper.service", "hydra-umc-helper-recover.service"}
 # where the server reads the apps of a bundle (appUpdates.bundleDir of its configuration): written by root, readable by everyone
 APPS_DIR = "/var/lib/hydra-umc-apps"
 
