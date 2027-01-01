@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- **The installer of the semantic planner no longer stops half way with `chown: cannot access '.../sdk-python/.incoming/src'`:** putting the Python SDK in place changed the folder where the installer was preparing its program.
 - **A move to release links that was cut can be repeated,** and an undo that cannot move the data back keeps it instead of removing the folder that holds it.
 - **An old signed release published under a newer name is refused:** the name inside the signed tag has to be the name it is published under.
 - **The Wi-Fi set-up does not write the password in the journal,** works in any system language, removes a hotspot left over and no longer delays the start of the network services.

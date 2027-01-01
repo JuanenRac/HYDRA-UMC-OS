@@ -91,6 +91,38 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("hydra_umc_sdk.mcu_errors", result.stderr)
 
+    def test_providing_the_sdk_leaves_the_stage_of_the_caller_as_it_was(self) -> None:
+        # an installer prepares its program in $STAGE, then provides the SDK, which prepares a folder of its own
+        target = posix(self.base / "opt" / "program")
+        result = self.run_shell(f'hydra_stage_new "{target}"\nprovide_sdk_python\nprintf "STAGE_AFTER=%s\\n" "$STAGE"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"STAGE_AFTER={target}/.incoming\n", result.stdout)
+
+    def test_the_installers_that_provide_the_sdk_put_their_program_in_their_own_folder(self) -> None:
+        # the lines of the generated installer from the new stage to the switch, run as written; chown keeps only its "the path must exist"
+        config = json.loads((ROOT / "config" / "installer_generation.json").read_text(encoding="utf-8"))
+        for short in config["needs_sdk"]:
+            with self.subTest(short):
+                lines = (ROOT / "provisioning" / f"install_{short.replace('-', '_')}.sh").read_text(encoding="utf-8").splitlines()
+                first = next(index for index, line in enumerate(lines) if line.startswith('hydra_stage_new "$TARGET"'))
+                last = lines.index('hydra_stage_switch "$TARGET"')
+                source = self.base / "repos" / short
+                files = ["hydra-umc.project.json", f"src/hydra_umc_{short.replace('-', '_')}/__init__.py", *config.get("required_files", {}).get(short, [])]
+                for name in files:
+                    (source / name).parent.mkdir(parents=True, exist_ok=True)
+                    (source / name).write_text("{}\n", encoding="utf-8")
+                target = self.base / "opt" / short
+                target.mkdir(parents=True)
+                head = (
+                    'chown() { [[ -e "${!#}" ]] || { echo "chown: cannot access ${!#}" >&2; return 1; }; }\n'
+                    f'HERE="{posix(ROOT / "provisioning")}"\nSOURCE="{posix(source)}"\nTARGET="{posix(target)}"\nSVC_USER=""\n'
+                )
+                result = self.run_shell(head + "\n".join(lines[first : last + 1]))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in files:
+                    self.assertTrue((target / name).is_file(), name)
+                self.assertEqual(sorted(path.name for path in self.destination.iterdir() if not path.name.startswith(".")), ["hydra_umc_sdk"])
+
     def test_the_check_does_not_trust_the_working_folder(self) -> None:
         # a package of the same name in the folder the installer runs from must not make the check pass
         decoy = self.base / "cwd" / "hydra_umc_sdk"

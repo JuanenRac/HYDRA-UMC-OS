@@ -191,6 +191,7 @@ provide_sdk_python() {
     exit 2
   fi
   install -d -m 0755 "$HYDRA_SDK_PYTHON_DIR"
+  local STAGE # the installer that calls this has a stage of its own in STAGE: hydra_stage_new must not change it
   hydra_stage_new "$HYDRA_SDK_PYTHON_DIR"
   cp -a "$source" "$STAGE/hydra_umc_sdk"
   find "$STAGE/hydra_umc_sdk" -name __pycache__ -type d -prune -exec rm -rf {} +
